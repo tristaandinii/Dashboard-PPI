@@ -242,23 +242,41 @@ export const DatabaseSyncView: React.FC = () => {
 
   const handleSaveConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = webAppUrlInput.trim();
-    if (trimmed && !trimmed.startsWith('https://script.google.com/')) {
-      addToast({
-        type: 'warning',
-        title: 'Format URL Tidak Valid',
-        description:
-          'URL Web App Google Apps Script wajib diawali https://script.google.com/macros/s/.../exec',
-      });
-      return;
+    const raw = webAppUrlInput.trim();
+    let normalized = '';
+    if (raw) {
+      if (/^(javascript|data|vbscript|file):/i.test(raw)) {
+        addToast({
+          type: 'warning',
+          title: 'Protokol URL Tidak Diizinkan',
+          description: 'Gunakan tautan dengan protokol https:// atau http://.',
+        });
+        return;
+      }
+      const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      try {
+        const parsed = new URL(withProto);
+        if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname.includes('.')) {
+          throw new Error('Invalid URL');
+        }
+        normalized = parsed.toString();
+      } catch {
+        addToast({
+          type: 'warning',
+          title: 'Format URL Tidak Valid',
+          description: 'Pastikan tautan lengkap dan valid (contoh: https://script.google.com/macros/s/.../exec).',
+        });
+        return;
+      }
     }
-    updateSyncConfig({ webAppUrl: trimmed, autoSyncOnChange: autoSync });
+    setWebAppUrlInput(normalized);
+    updateSyncConfig({ webAppUrl: normalized, autoSyncOnChange: autoSync });
     addToast({
       type: 'success',
       title: 'Konfigurasi Sinkronisasi Disimpan',
-      description: trimmed
-        ? 'Endpoint Google Apps Script siap digunakan untuk uji koneksi dan sinkronisasi.'
-        : 'Endpoint dikosongkan. Sistem akan menggunakan konfigurasi server (.env) jika tersedia.',
+      description: normalized
+        ? 'Tautan berhasil disimpan dan siap digunakan.'
+        : 'Tautan dikosongkan. Sistem akan menggunakan konfigurasi server (.env) jika tersedia.',
     });
   };
 
@@ -462,7 +480,10 @@ export const DatabaseSyncView: React.FC = () => {
                 </label>
                 <input
                   id="gas-url"
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={webAppUrlInput}
                   onChange={(e) => setWebAppUrlInput(e.target.value)}
                   placeholder="https://script.google.com/macros/s/AKfycb.../exec"

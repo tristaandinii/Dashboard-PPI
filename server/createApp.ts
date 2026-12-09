@@ -507,18 +507,44 @@ function requireRole(roles: UserRole[]) {
 }
 
 const ALLOWED_GAS_HOSTS = new Set(['script.google.com', 'script.googleusercontent.com']);
-const ALLOWED_SHEET_HOSTS = new Set(['docs.google.com']);
+
+function normalizeSafeHttpUrl(rawUrl: string, maxLen = 2000): { ok: true; value: string } | { ok: false; error: string } {
+  const cleaned = rawUrl.trim().replace(/^["']+|["']+$/g, '').trim().slice(0, maxLen);
+  if (!cleaned) {
+    return { ok: true, value: '' };
+  }
+  if (/^(javascript|data|vbscript|file):/i.test(cleaned)) {
+    return { ok: false, error: 'Protokol tautan tidak diizinkan. Gunakan tautan https:// atau http://.' };
+  }
+  const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: 'Tautan wajib menggunakan protokol https:// atau http://.' };
+    }
+    if (!parsed.hostname || !parsed.hostname.includes('.')) {
+      return { ok: false, error: 'Format tautan tidak valid. Contoh: https://docs.google.com/spreadsheets/d/...' };
+    }
+    return { ok: true, value: parsed.toString() };
+  } catch {
+    return { ok: false, error: 'Format tautan tidak valid. Pastikan URL lengkap dan benar.' };
+  }
+}
 
 function validateAppsScriptUrl(rawUrl: string): { ok: true; url: URL } | { ok: false; error: string } {
+  const normalized = normalizeSafeHttpUrl(rawUrl, 2000);
+  if (!normalized.ok || !normalized.value) {
+    return { ok: false, error: 'Format URL Google Apps Script tidak valid.' };
+  }
   try {
-    const parsed = new URL(rawUrl.trim());
+    const parsed = new URL(normalized.value);
     if (parsed.protocol !== 'https:') {
       return { ok: false, error: 'URL Google Apps Script wajib menggunakan protokol HTTPS.' };
     }
     if (!ALLOWED_GAS_HOSTS.has(parsed.hostname)) {
       return {
         ok: false,
-        error: 'Host URL tidak diizinkan. Gunakan URL resmi https://script.google.com/macros/s/.../exec.',
+        error: 'Sinkronisasi otomatis memerlukan URL resmi Google Apps Script (https://script.google.com/macros/s/.../exec).',
       };
     }
     return { ok: true, url: parsed };
@@ -528,17 +554,8 @@ function validateAppsScriptUrl(rawUrl: string): { ok: true; url: URL } | { ok: f
 }
 
 function validateSpreadsheetUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' && ALLOWED_SHEET_HOSTS.has(parsed.hostname)) {
-      return parsed.toString();
-    }
-  } catch {
-    // ignore invalid
-  }
-  return '';
+  const normalized = normalizeSafeHttpUrl(rawUrl, 2000);
+  return normalized.ok ? normalized.value : '';
 }
 
 function validateImageDataUrl(value: unknown, maxBytes = 4 * 1024 * 1024): string {
@@ -2065,18 +2082,23 @@ export function createApiApp(): Express {
     const actor = req.authUser!;
     const body = req.body ?? {};
 
-    const nextGasUrl = sanitizeText(body.gasWebAppUrl, 400);
-    if (nextGasUrl) {
-      const check = validateAppsScriptUrl(nextGasUrl);
-      if (!check.ok) {
-        return res.status(400).json({ ok: false, error: check.error });
+    let nextGasUrl = db.settings.gasWebAppUrl;
+    if (body.gasWebAppUrl !== undefined) {
+      const gasCheck = normalizeSafeHttpUrl(String(body.gasWebAppUrl ?? ''), 2000);
+      if (!gasCheck.ok) {
+        return res.status(400).json({ ok: false, error: gasCheck.error });
       }
+      nextGasUrl = gasCheck.value;
     }
 
-    const nextSpreadsheetUrl =
-      body.spreadsheetUrl !== undefined
-        ? validateSpreadsheetUrl(String(body.spreadsheetUrl || ''))
-        : db.settings.spreadsheetUrl;
+    let nextSpreadsheetUrl = db.settings.spreadsheetUrl || '';
+    if (body.spreadsheetUrl !== undefined) {
+      const sheetCheck = normalizeSafeHttpUrl(String(body.spreadsheetUrl ?? ''), 2000);
+      if (!sheetCheck.ok) {
+        return res.status(400).json({ ok: false, error: sheetCheck.error });
+      }
+      nextSpreadsheetUrl = sheetCheck.value;
+    }
 
     db.settings = {
       ...db.settings,
@@ -2094,9 +2116,13 @@ export function createApiApp(): Express {
         ? Math.min(100, Math.max(50, Number(body.complianceTarget)))
         : db.settings.complianceTarget,
       gasWebAppUrl: nextGasUrl,
-      spreadsheetName: sanitizeText(body.spreadsheetName, 100) || db.settings.spreadsheetName,
+      spreadsheetName:
+        body.spreadsheetName !== undefined
+          ? sanitizeText(body.spreadsheetName, 120)
+          : db.settings.spreadsheetName,
       spreadsheetUrl: nextSpreadsheetUrl,
-      autoSyncGas: Boolean(body.autoSyncGas),
+      autoSyncGas:
+        body.autoSyncGas !== undefined ? Boolean(body.autoSyncGas) : db.settings.autoSyncGas,
     };
 
     appendLog(db, actor, 'UPDATE_SETTINGS', 'SETTINGS', 'SETTINGS', 'Perbarui identitas RS dan pengaturan sistem');

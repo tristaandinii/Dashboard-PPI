@@ -332,7 +332,11 @@ export function loadDatabase(): PersistedDatabase {
           ...defaultSettings,
           ...rawSettings,
           hospitalName: upgradedHospitalName,
-          gasWebAppUrl: (rawSettings.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '').trim(),
+          gasWebAppUrl: (
+            rawSettings.gasWebAppUrl !== undefined
+              ? rawSettings.gasWebAppUrl
+              : process.env.GAS_WEB_APP_URL || ''
+          ).trim(),
         },
         authConfig:
           parsed.authConfig?.pinHash && parsed.authConfig?.pinSalt

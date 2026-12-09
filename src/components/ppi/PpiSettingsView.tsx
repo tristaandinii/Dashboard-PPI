@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
@@ -19,6 +19,7 @@ import { usePpiStore } from '../../context/PpiStore';
 import {
   getRoleLabel,
   isSuperAdminRole,
+  type AppSettings,
   type MasterCategory,
   type MasterChecklistItem,
   type UserAccount,
@@ -30,7 +31,7 @@ import { GlassModal } from './GlassModal';
 type AdminTab = 'users' | 'categories' | 'hospital' | 'sheets' | 'logs';
 
 export const PpiSettingsView: React.FC = () => {
-  const { currentUser, state, apiFetch, refreshState, notify } = usePpiStore();
+  const { currentUser, state, apiFetch, refreshState, updateSettingsLocal, notify } = usePpiStore();
   const [tab, setTab] = useState<AdminTab>('users');
 
   // --- Users state ---
@@ -70,22 +71,40 @@ export const PpiSettingsView: React.FC = () => {
 
   const [busy, setBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
+  const lastSettingsSigRef = useRef<string>('');
 
   useEffect(() => {
-    if (!state) return;
-    setHospitalName(state.settings.hospitalName);
-    setHospitalAddress(state.settings.hospitalAddress);
-    setAppName(state.settings.appName);
-    setAuditPeriodLabel(state.settings.auditPeriodLabel);
-    setComplianceTarget(state.settings.complianceTarget);
-    setGasWebAppUrl(state.settings.gasWebAppUrl);
-    setSpreadsheetName(state.settings.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
-    setSpreadsheetUrl(state.settings.spreadsheetUrl || '');
-    setAutoSyncGas(Boolean(state.settings.autoSyncGas));
-    if (!selectedCatId && state.categories[0]) {
+    const s = state?.settings;
+    if (!s) return;
+    const sig = JSON.stringify({
+      hospitalName: s.hospitalName || '',
+      hospitalAddress: s.hospitalAddress || '',
+      appName: s.appName || '',
+      auditPeriodLabel: s.auditPeriodLabel || '',
+      complianceTarget: s.complianceTarget ?? 85,
+      gasWebAppUrl: s.gasWebAppUrl || '',
+      spreadsheetName: s.spreadsheetName || '',
+      spreadsheetUrl: s.spreadsheetUrl || '',
+      autoSyncGas: Boolean(s.autoSyncGas),
+    });
+    if (sig === lastSettingsSigRef.current) return;
+    lastSettingsSigRef.current = sig;
+    setHospitalName(s.hospitalName || 'Mayapada Hospital Kuningan');
+    setHospitalAddress(s.hospitalAddress || '');
+    setAppName(s.appName || 'Dashboard Audit Supervisi PPI');
+    setAuditPeriodLabel(s.auditPeriodLabel || '');
+    setComplianceTarget(s.complianceTarget ?? 85);
+    setGasWebAppUrl(s.gasWebAppUrl || '');
+    setSpreadsheetName(s.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
+    setSpreadsheetUrl(s.spreadsheetUrl || '');
+    setAutoSyncGas(Boolean(s.autoSyncGas));
+  }, [state?.settings]);
+
+  useEffect(() => {
+    if (!selectedCatId && state?.categories[0]) {
       setSelectedCatId(state.categories[0].id);
     }
-  }, [selectedCatId, state]);
+  }, [selectedCatId, state?.categories]);
 
   const users = state?.users ?? [];
   const categories = state?.categories ?? [];
@@ -243,27 +262,53 @@ export const PpiSettingsView: React.FC = () => {
   };
 
   // --- Settings & Google Sheets Handlers ---
-  const handleSaveSettings = async (e?: React.FormEvent) => {
+  const handleSaveSettings = async (e?: React.FormEvent, scope: 'all' | 'hospital' | 'sheets' = 'all') => {
     if (e) e.preventDefault();
     setBusy(true);
-    const res = await apiFetch('/api/settings', {
+    const payload: Record<string, unknown> =
+      scope === 'hospital'
+        ? {
+            hospitalName,
+            hospitalAddress,
+            appName,
+            auditPeriodLabel,
+            complianceTarget,
+          }
+        : scope === 'sheets'
+        ? {
+            gasWebAppUrl,
+            spreadsheetName,
+            spreadsheetUrl,
+            autoSyncGas,
+          }
+        : {
+            hospitalName,
+            hospitalAddress,
+            appName,
+            auditPeriodLabel,
+            complianceTarget,
+            gasWebAppUrl,
+            spreadsheetName,
+            spreadsheetUrl,
+            autoSyncGas,
+          };
+
+    const res = await apiFetch<{ ok: true; settings: AppSettings }>('/api/settings', {
       method: 'PUT',
-      body: JSON.stringify({
-        hospitalName,
-        hospitalAddress,
-        appName,
-        auditPeriodLabel,
-        complianceTarget,
-        gasWebAppUrl,
-        spreadsheetName,
-        spreadsheetUrl,
-        autoSyncGas,
-      }),
+      body: JSON.stringify(payload),
     });
     setBusy(false);
     if (res.ok) {
+      if (res.data?.settings) {
+        updateSettingsLocal(res.data.settings);
+        setGasWebAppUrl(res.data.settings.gasWebAppUrl || '');
+        setSpreadsheetName(res.data.settings.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
+        setSpreadsheetUrl(res.data.settings.spreadsheetUrl || '');
+        setAutoSyncGas(Boolean(res.data.settings.autoSyncGas));
+      } else {
+        await refreshState();
+      }
       notify('success', 'Pengaturan sistem berhasil disimpan.');
-      await refreshState();
     } else {
       notify('error', res.error || 'Gagal menyimpan pengaturan.');
     }
@@ -571,7 +616,7 @@ export const PpiSettingsView: React.FC = () => {
 
       {/* TAB 3: HOSPITAL & TARGET SETTINGS */}
       {tab === 'hospital' && (
-        <form onSubmit={handleSaveSettings} className="glass-card p-5 space-y-4 max-w-2xl">
+        <form onSubmit={(e) => void handleSaveSettings(e, 'hospital')} className="glass-card p-5 space-y-4 max-w-2xl">
           <h2 className="text-sm font-bold text-[#064B78] font-display">Identitas Rumah Sakit &amp; Target Kepatuhan</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -625,9 +670,9 @@ export const PpiSettingsView: React.FC = () => {
                   )}
                 </p>
               </div>
-              {spreadsheetUrl && (
+              {spreadsheetUrl && /^https?:\/\//i.test(spreadsheetUrl.trim()) && (
                 <a
-                  href={spreadsheetUrl}
+                  href={spreadsheetUrl.trim()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="glass-btn px-3 py-1.5 text-xs font-bold text-[#16A36A]"
@@ -642,7 +687,10 @@ export const PpiSettingsView: React.FC = () => {
               <div>
                 <label className="block text-xs font-semibold text-[#163B55] mb-1">URL Web App Google Apps Script</label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={gasWebAppUrl}
                   onChange={(e) => setGasWebAppUrl(e.target.value)}
                   placeholder="https://script.google.com/macros/s/.../exec"
@@ -662,7 +710,10 @@ export const PpiSettingsView: React.FC = () => {
                 <div>
                   <label className="block text-xs font-semibold text-[#163B55] mb-1">Link Spreadsheet (Opsional)</label>
                   <input
-                    type="url"
+                    type="text"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={spreadsheetUrl}
                     onChange={(e) => setSpreadsheetUrl(e.target.value)}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
@@ -683,9 +734,9 @@ export const PpiSettingsView: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap gap-2 pt-2">
-              <button type="button" disabled={busy} onClick={() => void handleSaveSettings()} className="glass-btn px-4 py-2 text-xs font-bold text-[#064B78]">
+              <button type="button" disabled={busy} onClick={() => void handleSaveSettings(undefined, 'sheets')} className="glass-btn px-4 py-2 text-xs font-bold text-[#064B78]">
                 <Save className="w-3.5 h-3.5" />
-                Simpan URL
+                {busy ? 'Menyimpan...' : 'Simpan URL'}
               </button>
               <button type="button" disabled={syncBusy} onClick={() => void handleGasSync('test')} className="glass-btn px-4 py-2 text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#16A36A]" />

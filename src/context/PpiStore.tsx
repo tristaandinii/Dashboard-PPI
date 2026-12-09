@@ -60,6 +60,7 @@ interface PpiContextValue {
   setEditingAudit: (audit: AuditRecord | null) => void;
   setSmartSearchOpen: (open: boolean) => void;
   updateCurrentUser: (user: UserAccount) => void;
+  updateSettingsLocal: (settings: AppSettings) => void;
   notify: (type: ToastNotice['type'], message: string) => void;
   dismissToast: (id: string) => void;
   refreshState: () => Promise<void>;
@@ -195,6 +196,16 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify('error', res.error);
     }
   }, [apiFetch, notify]);
+
+  const updateSettingsLocal = useCallback((settings: AppSettings) => {
+    setState((prev) => (prev ? { ...prev, settings } : prev));
+    setAuthStatus((prev) => ({
+      ...prev,
+      hospitalName: settings.hospitalName,
+      appName: settings.appName,
+      logoDataUrl: settings.logoDataUrl,
+    }));
+  }, []);
 
   const loadAuthStatusAndRestoreSession = useCallback(async () => {
     try {
@@ -476,6 +487,7 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setEditingAudit,
         setSmartSearchOpen,
         updateCurrentUser: setCurrentUser,
+        updateSettingsLocal,
         notify,
         dismissToast,
         refreshState,

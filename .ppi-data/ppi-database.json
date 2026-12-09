@@ -9,8 +9,8 @@
       "email": "admin.ppi@mayapadahospital.com",
       "active": true,
       "createdAt": "2026-12-09T15:02:47.498Z",
-      "passwordHash": "5ba771bfb1a785c857cb0a1124c464b6e52f5228219c7e0bacfa138dca1c59952f4e2d6a4415e37c4e3cbf63fde10bd00832f027c2bdc4ab1aa0320979a6483a",
-      "passwordSalt": "22bfbad3a87d5736b1185726a02ac018"
+      "passwordHash": "a7d85ae1b83c67dfdf73e1cf408a776f79fed9c256f4ba5f1ef51eda98f96312787846c9806e370bbf632e965812f6366b1a7203250a5c02ba9903b51c67b50a",
+      "passwordSalt": "41212c4e098cc8f02d938b83a3335c49"
     },
     {
       "id": "USR-PIN-PPI",
@@ -21,7 +21,7 @@
       "email": "ppi.kuningan@mayapadahospital.com",
       "active": true,
       "createdAt": "2026-12-09T15:02:47.884Z",
-      "lastLoginAt": "2026-12-09T15:55:38.126Z",
+      "lastLoginAt": "2026-12-09T16:23:24.861Z",
       "authProvider": "pin",
       "passwordHash": "dda22d4012be55e213bea780168dd159006f6388f246f1e9d1614b047a7927c6a604b912c65fbdddb5aa68c6ecfa8ae8a68d7e6534a0bdde70d98984c6ee5a86",
       "passwordSalt": "bc0988746248a65ef73bb24272be4737"
@@ -440,6 +440,61 @@
   "audits": [],
   "logs": [
     {
+      "id": "LOG-1796833404914-E9E6",
+      "timestamp": "2026-12-09T16:23:24.914Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "LOGOUT",
+      "entityType": "SESSION",
+      "entityId": "USR-PIN-PPI",
+      "details": "Logout dari aplikasi"
+    },
+    {
+      "id": "LOG-1796833404910-787F",
+      "timestamp": "2026-12-09T16:23:24.910Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "UPDATE_SETTINGS",
+      "entityType": "SETTINGS",
+      "entityId": "SETTINGS",
+      "details": "Perbarui identitas RS dan pengaturan sistem"
+    },
+    {
+      "id": "LOG-1796833404894-1F3C",
+      "timestamp": "2026-12-09T16:23:24.894Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "UPDATE_SETTINGS",
+      "entityType": "SETTINGS",
+      "entityId": "SETTINGS",
+      "details": "Perbarui identitas RS dan pengaturan sistem"
+    },
+    {
+      "id": "LOG-1796833404884-D0BF",
+      "timestamp": "2026-12-09T16:23:24.884Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "UPDATE_SETTINGS",
+      "entityType": "SETTINGS",
+      "entityId": "SETTINGS",
+      "details": "Perbarui identitas RS dan pengaturan sistem"
+    },
+    {
+      "id": "LOG-1796833404861-677C",
+      "timestamp": "2026-12-09T16:23:24.861Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "LOGIN_PIN",
+      "entityType": "SESSION",
+      "entityId": "USR-PIN-PPI",
+      "details": "Login PIN berhasil sebagai super_admin"
+    },
+    {
       "id": "LOG-1796831738487-CDC5",
       "timestamp": "2026-12-09T15:55:38.487Z",
       "userId": "USR-PIN-PPI",
@@ -559,11 +614,13 @@
     "auditPeriodStart": "2026-01-01",
     "auditPeriodEnd": "2026-12-31",
     "complianceTarget": 85,
-    "gasWebAppUrl": "1234567",
+    "gasWebAppUrl": "",
     "spreadsheetName": "MHK_PPI_AUDIT_DATABASE",
     "spreadsheetUrl": "",
     "autoSyncGas": false,
-    "lastGasSyncStatus": "idle"
+    "lastGasSyncStatus": "error",
+    "lastGasSyncAt": "2026-12-09T16:23:24.906Z",
+    "lastGasSyncMessage": "URL Google Apps Script wajib menggunakan protokol HTTPS."
   },
   "authConfig": {
     "pinHash": "3d1fb51e33e3a907da10250720657e979f8ef2cd141bb84dac5998734565f084c758e2dc1890904b152b728586c7f410a7a4bd33a31e8b0c50e68256addc19ce",
