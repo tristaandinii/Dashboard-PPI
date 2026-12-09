@@ -8,6 +8,7 @@ import type {
   PeriodFilterMode,
   UserAccount,
 } from '../types/ppi';
+import { signInWithGooglePopup, signOutGoogleAuth } from '../services/googleAuth';
 
 export interface ToastNotice {
   id: string;
@@ -18,9 +19,21 @@ export interface ToastNotice {
 interface AuthStatusInfo {
   loading: boolean;
   needsInitialSetup: boolean;
+  googleAuthEnabled: boolean;
+  pinAuthEnabled: boolean;
+  hasStaffAccounts: boolean;
   hospitalName: string;
   appName: string;
   logoDataUrl: string;
+}
+
+export interface PinLoginResult {
+  ok: boolean;
+  error?: string;
+  code?: string;
+  retryAfterSeconds?: number;
+  lockedUntil?: number;
+  remainingAttempts?: number;
 }
 
 interface PpiContextValue {
@@ -57,6 +70,8 @@ interface PpiContextValue {
     email: string;
     password: string;
   }) => Promise<{ ok: boolean; error?: string }>;
+  loginWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
+  loginWithPin: (pin: string) => Promise<PinLoginResult>;
   login: (username: string, password: string, rememberMe?: boolean) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   apiFetch: <T = Record<string, unknown>>(
@@ -73,6 +88,9 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authStatus, setAuthStatus] = useState<AuthStatusInfo>({
     loading: true,
     needsInitialSetup: false,
+    googleAuthEnabled: true,
+    pinAuthEnabled: true,
+    hasStaffAccounts: false,
     hospitalName: 'Mayapada Hospital Kuningan',
     appName: 'Dashboard Audit Supervisi PPI',
     logoDataUrl: '',
@@ -115,26 +133,6 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const loadAuthStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/auth/status');
-      const json = await res.json();
-      setAuthStatus({
-        loading: false,
-        needsInitialSetup: Boolean(json.needsInitialSetup),
-        hospitalName: json.hospitalName || 'Mayapada Hospital Kuningan',
-        appName: json.appName || 'Dashboard Audit Supervisi PPI',
-        logoDataUrl: json.logoDataUrl || '',
-      });
-    } catch {
-      setAuthStatus((prev) => ({ ...prev, loading: false }));
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadAuthStatus();
-  }, [loadAuthStatus]);
-
   const apiFetch = useCallback(
     async <T = Record<string, unknown>>(
       path: string,
@@ -143,14 +141,20 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
           ...(options.headers as Record<string, string> | undefined),
         };
         if (tokenRef.current) {
           headers.Authorization = `Bearer ${tokenRef.current}`;
         }
-        const res = await fetch(path, { ...options, headers });
+        const res = await fetch(path, {
+          ...options,
+          credentials: 'include',
+          headers,
+        });
         const json = await res.json().catch(() => ({}));
-        if (res.status === 401 && tokenRef.current) {
+        const isAuthEndpoint = path.startsWith('/api/auth/');
+        if (res.status === 401 && !isAuthEndpoint && (tokenRef.current || currentUser)) {
           tokenRef.current = null;
           setCurrentUser(null);
           setState(null);
@@ -158,7 +162,7 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: json.error || 'Unauthorized' };
         }
         if (!res.ok || json.ok === false) {
-          return { ok: false, error: json.error || `Permintaan gagal (${res.status}).` };
+          return { ok: false, data: json as T, error: json.error || `Permintaan gagal (${res.status}).` };
         }
         return { ok: true, data: json as T };
       } catch (err) {
@@ -168,11 +172,10 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
     },
-    [notify]
+    [currentUser, notify]
   );
 
   const refreshState = useCallback(async () => {
-    if (!tokenRef.current) return;
     setLoadingState(true);
     const res = await apiFetch<{ ok: true; data: FullAppState; nextAuditNumber: string }>('/api/state');
     setLoadingState(false);
@@ -192,6 +195,53 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify('error', res.error);
     }
   }, [apiFetch, notify]);
+
+  const loadAuthStatusAndRestoreSession = useCallback(async () => {
+    try {
+      const [statusRes, meRes] = await Promise.all([
+        fetch('/api/auth/status', { credentials: 'include' }),
+        fetch('/api/auth/me', {
+          credentials: 'include',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }),
+      ]);
+
+      const statusJson = await statusRes.json().catch(() => ({}));
+      let restoredUser: UserAccount | null = null;
+
+      if (meRes.ok) {
+        const meJson = await meRes.json().catch(() => ({}));
+        if (meJson.ok && meJson.user) {
+          if (typeof meJson.token === 'string' && meJson.token) {
+            tokenRef.current = meJson.token;
+          }
+          restoredUser = meJson.user as UserAccount;
+          setCurrentUser(restoredUser);
+        }
+      }
+
+      setAuthStatus({
+        loading: false,
+        needsInitialSetup: Boolean(statusJson.needsInitialSetup),
+        googleAuthEnabled: statusJson.googleAuthEnabled !== false,
+        pinAuthEnabled: statusJson.pinAuthEnabled !== false,
+        hasStaffAccounts: Boolean(statusJson.hasStaffAccounts),
+        hospitalName: statusJson.hospitalName || 'Mayapada Hospital Kuningan',
+        appName: statusJson.appName || 'Dashboard Audit Supervisi PPI',
+        logoDataUrl: statusJson.logoDataUrl || '',
+      });
+
+      if (restoredUser) {
+        await refreshState();
+      }
+    } catch {
+      setAuthStatus((prev) => ({ ...prev, loading: false }));
+    }
+  }, [refreshState]);
+
+  useEffect(() => {
+    void loadAuthStatusAndRestoreSession();
+  }, [loadAuthStatusAndRestoreSession]);
 
   const triggerQuickSync = useCallback(async () => {
     if (!state?.settings.gasWebAppUrl) {
@@ -235,6 +285,88 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, notify, refreshState]
   );
 
+  const loginWithGoogle = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const popupResult = await signInWithGooglePopup();
+      const res = await apiFetch<{ ok: true; token: string; user: UserAccount }>('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          accessToken: popupResult.accessToken,
+          idToken: popupResult.idToken,
+        }),
+      });
+
+      if (res.ok && res.data?.user) {
+        tokenRef.current = res.data.token;
+        setCurrentUser(res.data.user);
+        setActivePageState('dashboard');
+        notify('success', `Selamat datang, ${res.data.user.fullName}.`);
+        await refreshState();
+        return { ok: true };
+      }
+
+      // Immediately terminate Google session on client if server denied access
+      await signOutGoogleAuth();
+      return {
+        ok: false,
+        error: res.error || 'Akses ditolak. Akun Google Anda belum terdaftar.',
+      };
+    } catch (err: unknown) {
+      await signOutGoogleAuth();
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: string }).code) : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { ok: false, error: 'Proses masuk dengan Google dibatalkan. Silakan coba lagi.' };
+      }
+      if (code === 'auth/popup-blocked') {
+        return {
+          ok: false,
+          error: 'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu coba kembali.',
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal melakukan autentikasi Google.',
+      };
+    }
+  }, [apiFetch, notify, refreshState]);
+
+  const loginWithPin = useCallback(
+    async (pin: string): Promise<PinLoginResult> => {
+      const res = await apiFetch<{
+        ok?: boolean;
+        token?: string;
+        user?: UserAccount;
+        error?: string;
+        code?: string;
+        retryAfterSeconds?: number;
+        lockedUntil?: number;
+        remainingAttempts?: number;
+      }>('/api/auth/pin', {
+        method: 'POST',
+        body: JSON.stringify({ pin }),
+      });
+
+      if (res.ok && res.data?.user && res.data?.token) {
+        tokenRef.current = res.data.token;
+        setCurrentUser(res.data.user);
+        setActivePageState('dashboard');
+        notify('success', `Selamat datang, ${res.data.user.fullName}.`);
+        await refreshState();
+        return { ok: true };
+      }
+
+      return {
+        ok: false,
+        error: res.error || 'PIN yang Anda masukkan salah.',
+        code: res.data?.code,
+        retryAfterSeconds: res.data?.retryAfterSeconds,
+        lockedUntil: res.data?.lockedUntil,
+        remainingAttempts: res.data?.remainingAttempts,
+      };
+    },
+    [apiFetch, notify, refreshState]
+  );
+
   const login = useCallback(
     async (username: string, password: string, rememberMe = false) => {
       const res = await apiFetch<{ ok: true; token: string; user: UserAccount }>('/api/auth/login', {
@@ -255,18 +387,16 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const logout = useCallback(async () => {
-    if (tokenRef.current) {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    }
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    await signOutGoogleAuth();
     tokenRef.current = null;
     setCurrentUser(null);
     setState(null);
     setEditingAudit(null);
     setNavFilterPreset(null);
     setActivePageState('dashboard');
-    await loadAuthStatus();
     notify('info', 'Anda telah keluar dari sistem.');
-  }, [apiFetch, loadAuthStatus, notify]);
+  }, [apiFetch, notify]);
 
   const getNextAuditNumberForDate = useCallback(
     async (dateStr: string) => {
@@ -344,6 +474,8 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshState,
         triggerQuickSync,
         bootstrapAdmin,
+        loginWithGoogle,
+        loginWithPin,
         login,
         logout,
         apiFetch,

@@ -7,10 +7,16 @@ import { fileURLToPath } from 'node:url';
 import {
   appendLog,
   generateAuditNumber,
+  getAllowedGoogleEmails,
+  getSessionRecord,
   hashPassword,
   loadDatabase,
+  revokeSessionsByUserId,
+  revokeSessionToken,
   sanitizeUser,
   saveDatabase,
+  saveSessionRecord,
+  verifyAccessPin,
   verifyPassword,
   type PersistedDatabase,
   type StoredUser,
@@ -57,57 +63,287 @@ function resolveHost(): string {
 const PORT = resolvePort();
 const HOST = resolveHost();
 
-// Session signing key (env or cryptographically random in-memory secret)
-const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_COOKIE_NAME = 'mhk_ppi_session';
 const SESSION_TTL_STANDARD_MS = 1000 * 60 * 60 * 12; // 12 hours
 const SESSION_TTL_REMEMBER_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
-interface ActiveSession {
-  token: string;
-  userId: string;
-  expiresAt: number;
+// Load Firebase web config for server-side Google ID token verification (read-only public client config)
+interface FirebaseClientConfig {
+  apiKey?: string;
+  projectId?: string;
+}
+let firebaseClientConfig: FirebaseClientConfig = {};
+try {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(cfgPath)) {
+    firebaseClientConfig = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as FirebaseClientConfig;
+  }
+} catch {
+  firebaseClientConfig = {};
 }
 
-const activeSessions = new Map<string, ActiveSession>();
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
 
-function createSessionToken(userId: string, rememberMe = false): string {
-  const nonce = crypto.randomBytes(24).toString('hex');
-  const issuedAt = Date.now();
-  const payload = `${userId}.${issuedAt}.${nonce}`;
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
-  const token = `${payload}.${sig}`;
-  activeSessions.set(token, {
-    token,
-    userId,
-    expiresAt: issuedAt + (rememberMe ? SESSION_TTL_REMEMBER_MS : SESSION_TTL_STANDARD_MS),
-  });
-  return token;
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return proto.includes('https');
+}
+
+function setSessionCookie(req: Request, res: Response, token: string, ttlMs: number): void {
+  const maxAgeSec = Math.max(60, Math.floor(ttlMs / 1000));
+  const attrs = isSecureRequest(req)
+    ? `Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+    : `Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`;
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`);
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const attrs = isSecureRequest(req)
+    ? 'Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs}`);
+}
+
+function createSessionToken(
+  userId: string,
+  authMethod: 'google' | 'pin' | 'password',
+  rememberMe = false
+): { token: string; ttlMs: number } {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const ttlMs = rememberMe ? SESSION_TTL_REMEMBER_MS : SESSION_TTL_STANDARD_MS;
+  const expiresAt = Date.now() + ttlMs;
+  saveSessionRecord(token, userId, authMethod, expiresAt);
+  return { token, ttlMs };
 }
 
 function verifySessionToken(token: string): StoredUser | null {
-  const session = activeSessions.get(token);
+  if (!token || token.length < 20) return null;
+  const session = getSessionRecord(token);
   if (!session) return null;
-  if (Date.now() > session.expiresAt) {
-    activeSessions.delete(token);
-    return null;
-  }
-  const parts = token.split('.');
-  if (parts.length !== 4) return null;
-  const [userId, issuedAt, nonce, sig] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(`${userId}.${issuedAt}.${nonce}`)
-    .digest('hex');
-  try {
-    if (!crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(expectedSig, 'hex'))) {
-      return null;
-    }
-  } catch {
-    return null;
-  }
   const db = loadDatabase();
   const user = db.users.find((u) => u.id === session.userId && u.active);
   return user ?? null;
+}
+
+function extractRequestToken(req: Request): { token: string; viaCookie: boolean } {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieTok = cookies[SESSION_COOKIE_NAME] || '';
+  if (cookieTok) return { token: cookieTok, viaCookie: true };
+  return { token: '', viaCookie: false };
+}
+
+function isSameOriginMutationAllowed(req: Request): boolean {
+  if (String(req.headers['x-requested-with'] || '').toLowerCase() === 'xmlhttprequest') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(expectedHost) && originHost === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+interface RateLimitEntry {
+  failures: number;
+  lockCount: number;
+  lockedUntil: number;
+  lastAttemptAt: number;
+}
+
+const loginRateLimits = new Map<string, RateLimitEntry>();
+const PIN_MAX_FAILURES = 3;
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+function getRateLimitKey(req: Request, scope: 'pin' | 'password'): string {
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',')[0]
+    .trim();
+  const ip = forwarded || req.ip || req.socket.remoteAddress || 'unknown';
+  return `${scope}:${ip}`;
+}
+
+function checkRateLimit(key: string): { locked: boolean; retryAfterSeconds: number; lockedUntil: number } {
+  const now = Date.now();
+  const entry = loginRateLimits.get(key);
+  if (!entry) return { locked: false, retryAfterSeconds: 0, lockedUntil: 0 };
+  if (entry.lockedUntil > now) {
+    return {
+      locked: true,
+      retryAfterSeconds: Math.max(1, Math.ceil((entry.lockedUntil - now) / 1000)),
+      lockedUntil: entry.lockedUntil,
+    };
+  }
+  if (now - entry.lastAttemptAt > RATE_LIMIT_WINDOW_MS) {
+    loginRateLimits.delete(key);
+  }
+  return { locked: false, retryAfterSeconds: 0, lockedUntil: 0 };
+}
+
+function recordFailedLoginAttempt(key: string, maxFailures = PIN_MAX_FAILURES): {
+  locked: boolean;
+  retryAfterSeconds: number;
+  lockedUntil: number;
+  remainingAttempts: number;
+} {
+  const now = Date.now();
+  const prev = loginRateLimits.get(key);
+  const entry: RateLimitEntry =
+    prev && now - prev.lastAttemptAt <= RATE_LIMIT_WINDOW_MS
+      ? prev
+      : { failures: 0, lockCount: 0, lockedUntil: 0, lastAttemptAt: now };
+
+  entry.failures += 1;
+  entry.lastAttemptAt = now;
+
+  if (entry.failures >= maxFailures) {
+    entry.lockCount += 1;
+    entry.failures = 0;
+    const lockoutSeconds = entry.lockCount === 1 ? 30 : entry.lockCount === 2 ? 60 : 120;
+    entry.lockedUntil = now + lockoutSeconds * 1000;
+    loginRateLimits.set(key, entry);
+    return {
+      locked: true,
+      retryAfterSeconds: lockoutSeconds,
+      lockedUntil: entry.lockedUntil,
+      remainingAttempts: 0,
+    };
+  }
+
+  loginRateLimits.set(key, entry);
+  return {
+    locked: false,
+    retryAfterSeconds: 0,
+    lockedUntil: 0,
+    remainingAttempts: Math.max(0, maxFailures - entry.failures),
+  };
+}
+
+function clearRateLimit(key: string): void {
+  loginRateLimits.delete(key);
+}
+
+interface VerifiedGoogleProfile {
+  email: string;
+  name: string;
+  picture: string;
+}
+
+async function verifyGoogleTokensServerSide(
+  accessToken: string,
+  idToken: string
+): Promise<{ ok: true; profile: VerifiedGoogleProfile } | { ok: false; error: string }> {
+  let accessProfile: VerifiedGoogleProfile | null = null;
+  let idProfile: VerifiedGoogleProfile | null = null;
+
+  if (accessToken) {
+    try {
+      const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (resp.ok) {
+        const info = (await resp.json()) as {
+          email?: string;
+          email_verified?: boolean;
+          name?: string;
+          picture?: string;
+        };
+        if (info.email && info.email_verified === true) {
+          accessProfile = {
+            email: info.email.trim().toLowerCase(),
+            name: (info.name || info.email.split('@')[0] || 'Pengguna Google').trim(),
+            picture: typeof info.picture === 'string' && info.picture.startsWith('https://') ? info.picture : '',
+          };
+        }
+      }
+    } catch {
+      // Fall through to idToken check if available
+    }
+  }
+
+  if (idToken && firebaseClientConfig.apiKey) {
+    try {
+      const resp = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseClientConfig.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      if (resp.ok) {
+        const payload = (await resp.json()) as {
+          users?: Array<{
+            email?: string;
+            emailVerified?: boolean;
+            displayName?: string;
+            photoUrl?: string;
+            providerUserInfo?: Array<{ providerId?: string }>;
+          }>;
+        };
+        const account = payload.users?.[0];
+        const hasGoogleProvider = Array.isArray(account?.providerUserInfo)
+          ? account!.providerUserInfo.some((p) => p.providerId === 'google.com')
+          : false;
+        if (account?.email && account.emailVerified === true && hasGoogleProvider) {
+          idProfile = {
+            email: account.email.trim().toLowerCase(),
+            name: (account.displayName || account.email.split('@')[0] || 'Pengguna Google').trim(),
+            picture:
+              typeof account.photoUrl === 'string' && account.photoUrl.startsWith('https://')
+                ? account.photoUrl
+                : '',
+          };
+        }
+      }
+    } catch {
+      // Ignore network failure if accessToken succeeded
+    }
+  }
+
+  if (accessProfile && idProfile && accessProfile.email !== idProfile.email) {
+    return { ok: false, error: 'Token Google tidak konsisten. Silakan login ulang.' };
+  }
+
+  const verified = accessProfile || idProfile;
+  if (!verified) {
+    return {
+      ok: false,
+      error: 'Verifikasi token Google gagal atau email belum terverifikasi. Silakan login kembali.',
+    };
+  }
+
+  return { ok: true, profile: verified };
 }
 
 interface AuthedRequest extends Request {
@@ -116,10 +352,14 @@ interface AuthedRequest extends Request {
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const { token, viaCookie } = extractRequestToken(req);
   if (!token) {
     return res.status(401).json({ ok: false, error: 'Sesi tidak ditemukan. Silakan login kembali.' });
+  }
+  if (viaCookie && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+    if (!isSameOriginMutationAllowed(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
+    }
   }
   const user = verifySessionToken(token);
   if (!user) {
@@ -378,6 +618,7 @@ async function triggerAutoSyncIfEnabled(db: PersistedDatabase, actor: StoredUser
 
 async function createServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '18mb' }));
 
   app.use((_req, res, next) => {
@@ -389,21 +630,227 @@ async function createServer() {
     res.json({ ok: true });
   });
 
-  // Public auth status check (tells client whether first-run Super Admin setup is needed)
+  // Public auth status check
   app.get('/api/auth/status', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const db = loadDatabase();
-    const hasAdmin = db.users.some((u) => isAdminRole(u.role) && u.active);
+    const hasStaffPasswordAccounts = db.users.some(
+      (u) => u.active && u.authProvider !== 'google' && u.authProvider !== 'pin'
+    );
     res.json({
       ok: true,
-      needsInitialSetup: !hasAdmin,
+      needsInitialSetup: false,
+      googleAuthEnabled: true,
+      pinAuthEnabled: true,
+      hasStaffAccounts: hasStaffPasswordAccounts,
       hospitalName: db.settings.hospitalName,
       appName: db.settings.appName,
       logoDataUrl: db.settings.logoDataUrl,
     });
   });
 
-  // One-time atomic first-run Super Admin bootstrap (locks itself immediately once any admin exists)
+  // Official Google OAuth server-side verification & whitelist check
+  app.post('/api/auth/google', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authHeader = req.headers.authorization || '';
+    const headerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const accessToken = typeof req.body?.accessToken === 'string' && req.body.accessToken.trim()
+      ? req.body.accessToken.trim()
+      : headerToken;
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+
+    if (!accessToken && !idToken) {
+      return res.status(400).json({ ok: false, error: 'Token autentikasi Google tidak ditemukan.' });
+    }
+
+    const verified = await verifyGoogleTokensServerSide(accessToken, idToken);
+    if (!verified.ok) {
+      return res.status(401).json({ ok: false, error: verified.error });
+    }
+
+    const { email, name, picture } = verified.profile;
+    const allowedEmails = getAllowedGoogleEmails();
+    const db = loadDatabase();
+
+    if (!allowedEmails.has(email)) {
+      appendLog(
+        db,
+        { id: 'SYSTEM', username: email, role: 'viewer' },
+        'LOGIN_GOOGLE_DENIED',
+        'SESSION',
+        email,
+        `Akses Google ditolak untuk email tidak terdaftar: ${email}`
+      );
+      saveDatabase(db);
+      clearSessionCookie(req, res);
+      return res.status(403).json({
+        ok: false,
+        code: 'EMAIL_NOT_WHITELISTED',
+        error: 'Akses ditolak. Akun Google Anda belum terdaftar.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    let user = db.users.find((u) => u.email.trim().toLowerCase() === email);
+
+    if (user) {
+      if (!user.active) {
+        clearSessionCookie(req, res);
+        return res.status(403).json({
+          ok: false,
+          error: 'Akun Anda sedang dinonaktifkan. Hubungi Super Admin Komite PPI.',
+        });
+      }
+      user.lastLoginAt = now;
+      user.authProvider = 'google';
+      if (picture) user.avatarUrl = picture;
+      if (!user.fullName || user.fullName.toLowerCase() === user.username.toLowerCase()) {
+        user.fullName = name;
+      }
+    } else {
+      const baseUsername = email
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, '')
+        .slice(0, 32) || 'google.user';
+      let uniqueUsername = baseUsername;
+      let suffix = 1;
+      while (db.users.some((u) => u.username.toLowerCase() === uniqueUsername)) {
+        uniqueUsername = `${baseUsername}${suffix}`;
+        suffix += 1;
+      }
+      const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
+      user = {
+        id: `USR-GGL-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        username: uniqueUsername,
+        fullName: name,
+        role: 'super_admin',
+        unit: 'Komite PPI',
+        email,
+        active: true,
+        createdAt: now,
+        lastLoginAt: now,
+        authProvider: 'google',
+        avatarUrl: picture || undefined,
+        passwordHash: hash,
+        passwordSalt: salt,
+      };
+      db.users.push(user);
+    }
+
+    appendLog(db, user, 'LOGIN_GOOGLE', 'SESSION', user.id, `Login Google berhasil (${email}) sebagai ${user.role}`);
+    saveDatabase(db);
+
+    const { token, ttlMs } = createSessionToken(user.id, 'google', true);
+    setSessionCookie(req, res, token, ttlMs);
+    return res.json({
+      ok: true,
+      token,
+      user: sanitizeUser(user),
+    });
+  });
+
+  // Server-side 6-digit PIN login with brute-force rate limiting
+  app.post('/api/auth/pin', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rateKey = getRateLimitKey(req, 'pin');
+    const currentLock = checkRateLimit(rateKey);
+    if (currentLock.locked) {
+      return res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: `Terlalu banyak percobaan gagal. Coba lagi dalam ${currentLock.retryAfterSeconds} detik.`,
+        retryAfterSeconds: currentLock.retryAfterSeconds,
+        lockedUntil: currentLock.lockedUntil,
+      });
+    }
+
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!/^\d{6}$/.test(pin)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'PIN harus terdiri dari tepat 6 digit angka.',
+      });
+    }
+
+    const db = loadDatabase();
+    if (!verifyAccessPin(pin)) {
+      const failState = recordFailedLoginAttempt(rateKey, PIN_MAX_FAILURES);
+      appendLog(
+        db,
+        { id: 'SYSTEM', username: 'pin-attempt', role: 'viewer' },
+        'LOGIN_PIN_FAILED',
+        'SESSION',
+        rateKey,
+        failState.locked
+          ? `Percobaan PIN gagal berulang — dikunci sementara ${failState.retryAfterSeconds} detik`
+          : `Percobaan PIN salah (sisa percobaan: ${failState.remainingAttempts})`
+      );
+      saveDatabase(db);
+
+      if (failState.locked) {
+        return res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: `PIN yang Anda masukkan salah. Terlalu banyak percobaan gagal, coba lagi dalam ${failState.retryAfterSeconds} detik.`,
+          retryAfterSeconds: failState.retryAfterSeconds,
+          lockedUntil: failState.lockedUntil,
+          remainingAttempts: 0,
+        });
+      }
+
+      return res.status(401).json({
+        ok: false,
+        code: 'INVALID_PIN',
+        error: 'PIN yang Anda masukkan salah.',
+        remainingAttempts: failState.remainingAttempts,
+      });
+    }
+
+    clearRateLimit(rateKey);
+    const now = new Date().toISOString();
+    let pinUser = db.users.find((u) => u.id === 'USR-PIN-PPI');
+    if (pinUser) {
+      if (!pinUser.active) {
+        return res.status(403).json({
+          ok: false,
+          error: 'Akses akun PIN sedang dinonaktifkan oleh administrator.',
+        });
+      }
+      pinUser.lastLoginAt = now;
+      pinUser.authProvider = 'pin';
+    } else {
+      const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
+      pinUser = {
+        id: 'USR-PIN-PPI',
+        username: 'ipcn.pin',
+        fullName: 'Tim Supervisi PPI',
+        role: 'super_admin',
+        unit: 'Komite PPI',
+        email: 'ppi.kuningan@mayapadahospital.com',
+        active: true,
+        createdAt: now,
+        lastLoginAt: now,
+        authProvider: 'pin',
+        passwordHash: hash,
+        passwordSalt: salt,
+      };
+      db.users.push(pinUser);
+    }
+
+    appendLog(db, pinUser, 'LOGIN_PIN', 'SESSION', pinUser.id, `Login PIN berhasil sebagai ${pinUser.role}`);
+    saveDatabase(db);
+
+    const { token, ttlMs } = createSessionToken(pinUser.id, 'pin', true);
+    setSessionCookie(req, res, token, ttlMs);
+    return res.json({
+      ok: true,
+      token,
+      user: sanitizeUser(pinUser),
+    });
+  });
+
+  // One-time atomic first-run Super Admin bootstrap (preserved for compatibility if called when no admin exists)
   app.post('/api/auth/bootstrap-admin', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const db = loadDatabase();
@@ -441,6 +888,7 @@ async function createServer() {
       active: true,
       createdAt: now,
       lastLoginAt: now,
+      authProvider: 'password',
       passwordHash: hash,
       passwordSalt: salt,
     };
@@ -449,7 +897,8 @@ async function createServer() {
     appendLog(db, adminUser, 'BOOTSTRAP_SUPER_ADMIN', 'USERS', adminUser.id, `Aktivasi Super Admin awal (${username})`);
     saveDatabase(db);
 
-    const token = createSessionToken(adminUser.id, true);
+    const { token, ttlMs } = createSessionToken(adminUser.id, 'password', true);
+    setSessionCookie(req, res, token, ttlMs);
     return res.status(201).json({
       ok: true,
       token,
@@ -457,9 +906,20 @@ async function createServer() {
     });
   });
 
-  // Login endpoint
+  // Staff username/password login endpoint (preserves multi-role RBAC staff accounts)
   app.post('/api/auth/login', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const rateKey = getRateLimitKey(req, 'password');
+    const currentLock = checkRateLimit(rateKey);
+    if (currentLock.locked) {
+      return res.status(429).json({
+        ok: false,
+        error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${currentLock.retryAfterSeconds} detik.`,
+        retryAfterSeconds: currentLock.retryAfterSeconds,
+        lockedUntil: currentLock.lockedUntil,
+      });
+    }
+
     const username = sanitizeText(req.body?.username, 60).toLowerCase();
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const rememberMe = Boolean(req.body?.rememberMe);
@@ -472,6 +932,7 @@ async function createServer() {
     const user = db.users.find((u) => u.username.toLowerCase() === username);
 
     if (!user || !verifyPassword(password, user.passwordHash, user.passwordSalt)) {
+      recordFailedLoginAttempt(rateKey, 5);
       return res.status(401).json({ ok: false, error: 'Username atau password salah. Silakan periksa kembali.' });
     }
 
@@ -482,11 +943,13 @@ async function createServer() {
       });
     }
 
+    clearRateLimit(rateKey);
     user.lastLoginAt = new Date().toISOString();
     appendLog(db, user, 'LOGIN', 'SESSION', user.id, `Login berhasil sebagai ${user.role}`);
     saveDatabase(db);
 
-    const token = createSessionToken(user.id, rememberMe);
+    const { token, ttlMs } = createSessionToken(user.id, 'password', rememberMe);
+    setSessionCookie(req, res, token, ttlMs);
     return res.json({
       ok: true,
       token,
@@ -494,22 +957,28 @@ async function createServer() {
     });
   });
 
-  app.post('/api/auth/logout', requireAuth, (req: AuthedRequest, res) => {
+  app.post('/api/auth/logout', (req: AuthedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (req.authToken) {
-      activeSessions.delete(req.authToken);
+    const { token, viaCookie } = extractRequestToken(req);
+    if (viaCookie && !isSameOriginMutationAllowed(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
     }
-    if (req.authUser) {
-      const db = loadDatabase();
-      appendLog(db, req.authUser, 'LOGOUT', 'SESSION', req.authUser.id, 'Logout dari aplikasi');
-      saveDatabase(db);
+    if (token) {
+      const user = verifySessionToken(token);
+      revokeSessionToken(token);
+      if (user) {
+        const db = loadDatabase();
+        appendLog(db, user, 'LOGOUT', 'SESSION', user.id, 'Logout dari aplikasi');
+        saveDatabase(db);
+      }
     }
+    clearSessionCookie(req, res);
     res.json({ ok: true });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, user: sanitizeUser(req.authUser!) });
+    res.json({ ok: true, user: sanitizeUser(req.authUser!), token: req.authToken });
   });
 
   // Self-service change own username and/or password (requires current password)
@@ -1249,11 +1718,7 @@ async function createServer() {
       changes.push('password direset');
     }
 
-    for (const [tok, sess] of activeSessions.entries()) {
-      if (sess.userId === user.id && tok !== req.authToken) {
-        activeSessions.delete(tok);
-      }
-    }
+    revokeSessionsByUserId(user.id, req.authToken);
 
     appendLog(db, actor, 'RESET_CREDENTIALS', 'USERS', user.id, `Reset kredensial ${user.username}: ${changes.join(', ')}`);
     saveDatabase(db);
@@ -1279,9 +1744,7 @@ async function createServer() {
     }
 
     db.users.splice(idx, 1);
-    for (const [tok, sess] of activeSessions.entries()) {
-      if (sess.userId === target.id) activeSessions.delete(tok);
-    }
+    revokeSessionsByUserId(target.id);
     appendLog(db, actor, 'DELETE_USER', 'USERS', target.id, `Hapus akun ${target.username}`);
     saveDatabase(db);
     await triggerAutoSyncIfEnabled(db, actor);

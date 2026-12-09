@@ -15,7 +15,19 @@ import { PpiSettingsView } from './components/ppi/PpiSettingsView';
 import { PpiPanduanView } from './components/ppi/PpiPanduanView';
 
 const PpiRouter: React.FC = () => {
-  const { currentUser, activePage } = usePpiStore();
+  const { authStatus, currentUser, activePage } = usePpiStore();
+
+  if (authStatus.loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="glass-card px-8 py-6 text-center space-y-2.5 max-w-xs w-full">
+          <div className="w-8 h-8 mx-auto rounded-full border-2 border-[#159D98]/25 border-t-[#064B78] animate-spin" />
+          <p className="text-sm font-bold text-[#064B78] font-display">AUDIT SUPERVISI PPI</p>
+          <p className="text-xs text-[#78909C]">Memeriksa sesi autentikasi...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return <PpiLoginScreen />;

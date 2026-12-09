@@ -1,5 +1,32 @@
 {
-  "users": [],
+  "users": [
+    {
+      "id": "USR-ADMIN-001",
+      "username": "admin",
+      "fullName": "Super Admin Komite PPI",
+      "role": "super_admin",
+      "unit": "Komite PPI",
+      "email": "admin.ppi@mayapadahospital.com",
+      "active": true,
+      "createdAt": "2026-12-09T15:02:47.498Z",
+      "passwordHash": "f8f9fb95113a5523aee176e07f4324817feca00692662765730d07dcad0d642031a9df865a817932f3769a8526d1b5d6f4a1bae02a7a50c5f9a3c1b432b66f7c",
+      "passwordSalt": "17f86fed8f043998b8893d526e918e37"
+    },
+    {
+      "id": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "fullName": "Tim Supervisi PPI",
+      "role": "super_admin",
+      "unit": "Komite PPI",
+      "email": "ppi.kuningan@mayapadahospital.com",
+      "active": true,
+      "createdAt": "2026-12-09T15:02:47.884Z",
+      "lastLoginAt": "2026-12-09T15:02:47.884Z",
+      "authProvider": "pin",
+      "passwordHash": "dda22d4012be55e213bea780168dd159006f6388f246f1e9d1614b047a7927c6a604b912c65fbdddb5aa68c6ecfa8ae8a68d7e6534a0bdde70d98984c6ee5a86",
+      "passwordSalt": "bc0988746248a65ef73bb24272be4737"
+    }
+  ],
   "units": [
     {
       "id": "UNIT-001",
@@ -7,7 +34,8 @@
       "name": "IGD",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Gawat Darurat"
     },
     {
       "id": "UNIT-002",
@@ -15,7 +43,8 @@
       "name": "IPD 5",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Inap"
     },
     {
       "id": "UNIT-003",
@@ -23,7 +52,8 @@
       "name": "IPD 7",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Inap"
     },
     {
       "id": "UNIT-004",
@@ -31,7 +61,8 @@
       "name": "IPD 8",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Inap"
     },
     {
       "id": "UNIT-005",
@@ -39,7 +70,8 @@
       "name": "OPD 1",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Jalan"
     },
     {
       "id": "UNIT-006",
@@ -47,7 +79,8 @@
       "name": "OPD 2",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Jalan"
     },
     {
       "id": "UNIT-007",
@@ -55,7 +88,8 @@
       "name": "OPD 3",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Jalan"
     },
     {
       "id": "UNIT-008",
@@ -63,7 +97,8 @@
       "name": "OPD 9",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Jalan"
     },
     {
       "id": "UNIT-009",
@@ -71,7 +106,8 @@
       "name": "ICU/NICU/PICU",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Perawatan Intensif"
     },
     {
       "id": "UNIT-010",
@@ -79,7 +115,8 @@
       "name": "ICCU",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Perawatan Intensif"
     },
     {
       "id": "UNIT-011",
@@ -87,7 +124,8 @@
       "name": "OT",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Tindakan & Bedah"
     },
     {
       "id": "UNIT-012",
@@ -95,7 +133,8 @@
       "name": "LABORATORIUM",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Penunjang Medis"
     },
     {
       "id": "UNIT-013",
@@ -103,7 +142,8 @@
       "name": "RADIOLOGI",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Penunjang Medis"
     },
     {
       "id": "UNIT-014",
@@ -111,7 +151,8 @@
       "name": "FARMASI LANTAI 3",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Penunjang Medis"
     },
     {
       "id": "UNIT-015",
@@ -119,7 +160,8 @@
       "name": "KEMOTERAPI",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Layanan Khusus"
     },
     {
       "id": "UNIT-016",
@@ -127,7 +169,8 @@
       "name": "HEMODIALISA",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Layanan Khusus"
     },
     {
       "id": "UNIT-017",
@@ -135,7 +178,8 @@
       "name": "CATHLAB",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Tindakan & Bedah"
     },
     {
       "id": "UNIT-018",
@@ -143,7 +187,8 @@
       "name": "LDR/BABY ROOM",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Tindakan & Bedah"
     },
     {
       "id": "UNIT-019",
@@ -151,7 +196,8 @@
       "name": "ASEPTIK ROOM",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Tindakan & Bedah"
     },
     {
       "id": "UNIT-020",
@@ -159,7 +205,8 @@
       "name": "MCU",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Rawat Jalan"
     },
     {
       "id": "UNIT-021",
@@ -167,7 +214,8 @@
       "name": "MMCK",
       "floorOrArea": "",
       "picName": "",
-      "active": true
+      "active": true,
+      "unitType": "Layanan Khusus"
     }
   ],
   "categories": [
@@ -390,9 +438,65 @@
     }
   ],
   "audits": [],
-  "logs": [],
+  "logs": [
+    {
+      "id": "LOG-1796828567971-15DC",
+      "timestamp": "2026-12-09T15:02:47.972Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "LOGOUT",
+      "entityType": "SESSION",
+      "entityId": "USR-PIN-PPI",
+      "details": "Logout dari aplikasi"
+    },
+    {
+      "id": "LOG-1796828567945-623D",
+      "timestamp": "2026-12-09T15:02:47.945Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "LOGIN_PIN",
+      "entityType": "SESSION",
+      "entityId": "USR-PIN-PPI",
+      "details": "Login PIN berhasil sebagai super_admin"
+    },
+    {
+      "id": "LOG-1796828567805-5539",
+      "timestamp": "2026-12-09T15:02:47.805Z",
+      "userId": "SYSTEM",
+      "username": "pin-attempt",
+      "role": "viewer",
+      "action": "LOGIN_PIN_FAILED",
+      "entityType": "SESSION",
+      "entityId": "pin:203.0.113.99",
+      "details": "Percobaan PIN gagal berulang — dikunci sementara 30 detik"
+    },
+    {
+      "id": "LOG-1796828567751-1C44",
+      "timestamp": "2026-12-09T15:02:47.751Z",
+      "userId": "SYSTEM",
+      "username": "pin-attempt",
+      "role": "viewer",
+      "action": "LOGIN_PIN_FAILED",
+      "entityType": "SESSION",
+      "entityId": "pin:203.0.113.99",
+      "details": "Percobaan PIN salah (sisa percobaan: 1)"
+    },
+    {
+      "id": "LOG-1796828567686-974D",
+      "timestamp": "2026-12-09T15:02:47.686Z",
+      "userId": "SYSTEM",
+      "username": "pin-attempt",
+      "role": "viewer",
+      "action": "LOGIN_PIN_FAILED",
+      "entityType": "SESSION",
+      "entityId": "pin:203.0.113.99",
+      "details": "Percobaan PIN salah (sisa percobaan: 2)"
+    }
+  ],
   "settings": {
-    "hospitalName": "Rumah Sakit Umum — Komite PPI",
+    "hospitalName": "Mayapada Hospital Kuningan",
     "hospitalAddress": "Komite Pencegahan dan Pengendalian Infeksi (PPI)",
     "appName": "Dashboard Audit Supervisi PPI",
     "logoDataUrl": "",
@@ -401,7 +505,13 @@
     "auditPeriodEnd": "2026-12-31",
     "complianceTarget": 85,
     "gasWebAppUrl": "1234567",
+    "spreadsheetName": "MHK_PPI_AUDIT_DATABASE",
+    "spreadsheetUrl": "",
     "autoSyncGas": false,
     "lastGasSyncStatus": "idle"
+  },
+  "authConfig": {
+    "pinHash": "3d1fb51e33e3a907da10250720657e979f8ef2cd141bb84dac5998734565f084c758e2dc1890904b152b728586c7f410a7a4bd33a31e8b0c50e68256addc19ce",
+    "pinSalt": "ca7b071c08447c108a7a8dba42c2af94"
   }
 }

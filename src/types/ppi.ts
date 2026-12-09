@@ -42,6 +42,8 @@ export interface UserAccount {
   active: boolean;
   createdAt: string;
   lastLoginAt?: string;
+  authProvider?: 'google' | 'pin' | 'password';
+  avatarUrl?: string;
 }
 
 export interface MasterUnit {

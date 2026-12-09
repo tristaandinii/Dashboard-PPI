@@ -241,12 +241,26 @@ export const PpiLayoutShell: React.FC<{ children: React.ReactNode }> = ({ childr
         {(!collapsed || isMobile) && currentUser ? (
           <div className="rounded-[18px] bg-white/65 border border-white/85 p-3 shadow-sm">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#064B78] to-[#159D98] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
-                {currentUser.fullName.slice(0, 2).toUpperCase()}
-              </div>
+              {currentUser.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.fullName}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-full object-cover border border-white shadow-sm shrink-0"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#064B78] to-[#159D98] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                  {currentUser.fullName.slice(0, 2).toUpperCase()}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-[#064B78] truncate">{currentUser.fullName}</p>
-                <p className="text-[11px] font-medium text-[#159D98] truncate">
+                {currentUser.email && (
+                  <p className="text-[10.5px] font-medium text-[#163B55]/80 truncate" title={currentUser.email}>
+                    {currentUser.email}
+                  </p>
+                )}
+                <p className="text-[10.5px] font-semibold text-[#159D98] truncate">
                   {getRoleLabel(currentUser.role)} · {currentUser.unit || 'Komite PPI'}
                 </p>
               </div>
@@ -438,15 +452,40 @@ export const PpiLayoutShell: React.FC<{ children: React.ReactNode }> = ({ childr
               <span className="hidden xl:inline">PDF</span>
             </button>
 
-            {/* User Profile trigger */}
+            {/* User Profile trigger (shows Name & Email) */}
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
               className="glass-btn h-9 px-2.5 sm:px-3 text-xs font-bold text-[#064B78]"
-              title="Profil & Pengaturan Akun"
+              title={
+                currentUser
+                  ? `${currentUser.fullName}${currentUser.email ? ` (${currentUser.email})` : ''}`
+                  : 'Profil & Pengaturan Akun'
+              }
             >
-              <UserCircle2 className="w-4 h-4 text-[#159D98]" />
-              <span className="hidden sm:inline max-w-[110px] truncate">{currentUser?.username}</span>
+              {currentUser?.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.fullName}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <UserCircle2 className="w-4 h-4 text-[#159D98] shrink-0" />
+              )}
+              <span className="hidden sm:inline max-w-[140px] truncate">{currentUser?.fullName}</span>
+            </button>
+
+            {/* Quick Topbar Logout Button */}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="glass-btn h-9 px-2.5 sm:px-3 text-xs font-semibold text-[#C81E2B] hover:bg-[#F04452]/10"
+              title="Keluar / Logout"
+              aria-label="Logout"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">Logout</span>
             </button>
           </div>
         </header>
@@ -565,74 +604,137 @@ export const PpiLayoutShell: React.FC<{ children: React.ReactNode }> = ({ childr
         </div>
       </GlassModal>
 
-      {/* Self-Service Account Credentials Modal */}
+      {/* Self-Service Account Profile & Credentials Modal */}
       <GlassModal
         open={profileModalOpen}
         onClose={() => setProfileModalOpen(false)}
-        title="Profil & Kredensial Akun"
+        title="Profil & Sesi Pengguna"
         subtitle={
           currentUser
-            ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)} (${currentUser.username})`
+            ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)}`
             : ''
         }
         maxWidthClass="max-w-md"
       >
-        <form onSubmit={handleSaveCredentials} className="space-y-4">
-          <div className="rounded-[16px] bg-[#1687B8]/10 border border-[#1687B8]/20 px-4 py-3 text-xs text-[#064B78]">
-            Anda dapat memperbarui username atau password akun sendiri dengan memverifikasi password saat ini.
-          </div>
+        <div className="space-y-4">
+          {currentUser && (
+            <div className="rounded-[16px] bg-white/75 border border-white px-4 py-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#78909C] font-medium">Nama Lengkap</span>
+                <span className="font-bold text-[#064B78] text-right">{currentUser.fullName}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#78909C] font-medium">Email</span>
+                <span className="font-semibold text-[#163B55] text-right break-all">
+                  {currentUser.email || '-'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#78909C] font-medium">Hak Akses</span>
+                <span className="font-semibold text-[#159D98] text-right">
+                  {getRoleLabel(currentUser.role)} · {currentUser.unit || 'Komite PPI'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#78909C] font-medium">Metode Masuk</span>
+                <span className="font-semibold text-[#163B55] text-right">
+                  {currentUser.authProvider === 'google'
+                    ? 'Google OAuth'
+                    : currentUser.authProvider === 'pin'
+                    ? 'PIN 6 Digit'
+                    : 'Username & Password'}
+                </span>
+              </div>
+            </div>
+          )}
 
-          <div>
-            <label className="block text-xs font-semibold text-[#163B55] mb-1">Password Saat Ini *</label>
-            <input
-              type="password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Masukkan password saat ini"
-              className="glass-input w-full px-3.5 py-2.5 text-sm"
-            />
-          </div>
+          {currentUser?.authProvider === 'google' || currentUser?.authProvider === 'pin' ? (
+            <div className="space-y-3">
+              <div className="rounded-[16px] bg-[#1687B8]/10 border border-[#1687B8]/20 px-4 py-3 text-xs text-[#064B78] leading-relaxed">
+                {currentUser.authProvider === 'google'
+                  ? 'Akun ini terautentikasi secara resmi melalui Google OAuth dan diverifikasi pada sisi server.'
+                  : 'Sesi ini terautentikasi melalui PIN akses 6 digit resmi Komite PPI.'}
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(false)}
+                  className="glass-btn px-4 py-2 text-xs font-semibold"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileModalOpen(false);
+                    void logout();
+                  }}
+                  className="px-4 py-2 rounded-full bg-[#F04452]/12 hover:bg-[#F04452]/20 border border-[#F04452]/25 text-xs font-bold text-[#C81E2B] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSaveCredentials} className="space-y-3.5">
+              <div className="rounded-[16px] bg-[#1687B8]/10 border border-[#1687B8]/20 px-4 py-3 text-xs text-[#064B78]">
+                Anda dapat memperbarui username atau password akun sendiri dengan memverifikasi password saat ini.
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-[#163B55] mb-1">Username Baru (Opsional)</label>
-            <input
-              type="text"
-              value={newUsername}
-              onChange={(e) => setNewUsername(e.target.value)}
-              placeholder={currentUser?.username || 'username baru'}
-              className="glass-input w-full px-3.5 py-2.5 text-sm"
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#163B55] mb-1">Password Saat Ini *</label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Masukkan password saat ini"
+                  className="glass-input w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-[#163B55] mb-1">Password Baru (Opsional, min. 6 karakter)</label>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Kosongkan jika tidak diubah"
-              className="glass-input w-full px-3.5 py-2.5 text-sm"
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#163B55] mb-1">Username Baru (Opsional)</label>
+                <input
+                  type="text"
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder={currentUser?.username || 'username baru'}
+                  className="glass-input w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setProfileModalOpen(false)}
-              className="glass-btn px-4 py-2 text-xs font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={savingCreds}
-              className="glass-btn-primary px-5 py-2 text-xs font-bold disabled:opacity-60"
-            >
-              {savingCreds ? 'Menyimpan...' : 'Simpan Perubahan'}
-            </button>
-          </div>
-        </form>
+              <div>
+                <label className="block text-xs font-semibold text-[#163B55] mb-1">Password Baru (Opsional, min. 6 karakter)</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Kosongkan jika tidak diubah"
+                  className="glass-input w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(false)}
+                  className="glass-btn px-4 py-2 text-xs font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCreds}
+                  className="glass-btn-primary px-5 py-2 text-xs font-bold disabled:opacity-60"
+                >
+                  {savingCreds ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </GlassModal>
 
       {/* Glass Toast Notifications */}

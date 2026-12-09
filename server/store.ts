@@ -18,6 +18,11 @@ export interface StoredUser extends UserAccount {
   passwordSalt: string;
 }
 
+export interface ServerAuthConfig {
+  pinHash: string;
+  pinSalt: string;
+}
+
 export interface PersistedDatabase {
   users: StoredUser[];
   units: MasterUnit[];
@@ -26,10 +31,38 @@ export interface PersistedDatabase {
   audits: AuditRecord[];
   logs: ActivityLogRecord[];
   settings: AppSettings;
+  authConfig?: ServerAuthConfig;
+}
+
+export interface PersistedSessionRecord {
+  tokenHash: string;
+  userId: string;
+  authMethod: 'google' | 'pin' | 'password';
+  expiresAt: number;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.ppi-data');
 const DB_FILE = path.join(DATA_DIR, 'ppi-database.json');
+const SESSIONS_FILE = path.join(DATA_DIR, 'ppi-sessions.json');
+
+// Pre-computed scrypt hash + salt for default server-side 6-digit access PIN (overridable via PPI_LOGIN_PIN env var)
+const DEFAULT_PIN_SALT = 'ca7b071c08447c108a7a8dba42c2af94';
+const DEFAULT_PIN_HASH =
+  '3d1fb51e33e3a907da10250720657e979f8ef2cd141bb84dac5998734565f084c758e2dc1890904b152b728586c7f410a7a4bd33a31e8b0c50e68256addc19ce';
+
+export const DEFAULT_ALLOWED_GOOGLE_EMAILS = [
+  'tristaandinii@gmail.com',
+  'jimmyjuan0305@gmail.com',
+];
+
+export function getAllowedGoogleEmails(): Set<string> {
+  const envList = (process.env.ALLOWED_GOOGLE_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const source = envList.length > 0 ? envList : DEFAULT_ALLOWED_GOOGLE_EMAILS;
+  return new Set(source.map((e) => e.trim().toLowerCase()));
+}
 
 export function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
   const actualSalt = salt ?? crypto.randomBytes(16).toString('hex');
@@ -59,6 +92,8 @@ export function sanitizeUser(u: StoredUser): UserAccount {
     active: u.active,
     createdAt: u.createdAt,
     lastLoginAt: u.lastLoginAt,
+    authProvider: u.authProvider,
+    avatarUrl: u.avatarUrl,
   };
 }
 
@@ -207,6 +242,10 @@ function createEmptyDatabase(): PersistedDatabase {
     audits: [],
     logs: [],
     settings: createDefaultSettings(),
+    authConfig: {
+      pinHash: DEFAULT_PIN_HASH,
+      pinSalt: DEFAULT_PIN_SALT,
+    },
   };
 }
 
@@ -285,6 +324,13 @@ export function loadDatabase(): PersistedDatabase {
           hospitalName: upgradedHospitalName,
           gasWebAppUrl: (rawSettings.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '').trim(),
         },
+        authConfig:
+          parsed.authConfig?.pinHash && parsed.authConfig?.pinSalt
+            ? parsed.authConfig
+            : {
+                pinHash: DEFAULT_PIN_HASH,
+                pinSalt: DEFAULT_PIN_SALT,
+              },
       };
     } else {
       memoryDb = createEmptyDatabase();
@@ -371,4 +417,122 @@ export function generateAuditNumber(db: PersistedDatabase, auditDate: string): s
     .filter((num) => Number.isFinite(num));
   const nextSeq = existing.length > 0 ? Math.max(...existing) + 1 : 1;
   return `${prefix}${String(nextSeq).padStart(4, '0')}`;
+}
+
+export function verifyAccessPin(pin: string): boolean {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
+    return false;
+  }
+  const envPin = (process.env.PPI_LOGIN_PIN ?? '').trim();
+  if (/^\d{6}$/.test(envPin)) {
+    try {
+      const a = Buffer.from(pin, 'utf-8');
+      const b = Buffer.from(envPin, 'utf-8');
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  }
+  const db = loadDatabase();
+  const pinHash = db.authConfig?.pinHash || DEFAULT_PIN_HASH;
+  const pinSalt = db.authConfig?.pinSalt || DEFAULT_PIN_SALT;
+  return verifyPassword(pin, pinHash, pinSalt);
+}
+
+// Persistent hashed session store (only SHA-256 token hashes are stored on disk, never raw tokens)
+let sessionCache: Map<string, PersistedSessionRecord> | null = null;
+
+export function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function loadSessionCache(): Map<string, PersistedSessionRecord> {
+  if (sessionCache) return sessionCache;
+  const map = new Map<string, PersistedSessionRecord>();
+  const now = Date.now();
+  try {
+    if (fs.existsSync(SESSIONS_FILE)) {
+      const raw = fs.readFileSync(SESSIONS_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as PersistedSessionRecord[];
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item?.tokenHash && item?.userId && typeof item.expiresAt === 'number' && item.expiresAt > now) {
+            map.set(item.tokenHash, item);
+          }
+        }
+      }
+    }
+  } catch {
+    // start fresh if session file is unreadable
+  }
+  sessionCache = map;
+  return map;
+}
+
+function persistSessionCache(map: Map<string, PersistedSessionRecord>): void {
+  const now = Date.now();
+  const active: PersistedSessionRecord[] = [];
+  for (const [key, val] of map.entries()) {
+    if (val.expiresAt > now) {
+      active.push(val);
+    } else {
+      map.delete(key);
+    }
+  }
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(active, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to persist session cache:', err);
+  }
+}
+
+export function saveSessionRecord(
+  token: string,
+  userId: string,
+  authMethod: 'google' | 'pin' | 'password',
+  expiresAt: number
+): void {
+  const map = loadSessionCache();
+  const tokenHash = hashSessionToken(token);
+  map.set(tokenHash, { tokenHash, userId, authMethod, expiresAt });
+  persistSessionCache(map);
+}
+
+export function getSessionRecord(token: string): PersistedSessionRecord | null {
+  const map = loadSessionCache();
+  const tokenHash = hashSessionToken(token);
+  const rec = map.get(tokenHash);
+  if (!rec) return null;
+  if (Date.now() > rec.expiresAt) {
+    map.delete(tokenHash);
+    persistSessionCache(map);
+    return null;
+  }
+  return rec;
+}
+
+export function revokeSessionToken(token: string): void {
+  const map = loadSessionCache();
+  const tokenHash = hashSessionToken(token);
+  if (map.delete(tokenHash)) {
+    persistSessionCache(map);
+  }
+}
+
+export function revokeSessionsByUserId(userId: string, exceptToken?: string): void {
+  const map = loadSessionCache();
+  const exceptHash = exceptToken ? hashSessionToken(exceptToken) : '';
+  let changed = false;
+  for (const [key, rec] of map.entries()) {
+    if (rec.userId === userId && key !== exceptHash) {
+      map.delete(key);
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistSessionCache(map);
+  }
 }
