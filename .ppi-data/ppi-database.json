@@ -1,0 +1,407 @@
+{
+  "users": [],
+  "units": [
+    {
+      "id": "UNIT-001",
+      "code": "IGD",
+      "name": "IGD",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-002",
+      "code": "IPD5",
+      "name": "IPD 5",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-003",
+      "code": "IPD7",
+      "name": "IPD 7",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-004",
+      "code": "IPD8",
+      "name": "IPD 8",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-005",
+      "code": "OPD1",
+      "name": "OPD 1",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-006",
+      "code": "OPD2",
+      "name": "OPD 2",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-007",
+      "code": "OPD3",
+      "name": "OPD 3",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-008",
+      "code": "OPD9",
+      "name": "OPD 9",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-009",
+      "code": "ICUNICUPICU",
+      "name": "ICU/NICU/PICU",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-010",
+      "code": "ICCU",
+      "name": "ICCU",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-011",
+      "code": "OT",
+      "name": "OT",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-012",
+      "code": "LAB",
+      "name": "LABORATORIUM",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-013",
+      "code": "RAD",
+      "name": "RADIOLOGI",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-014",
+      "code": "FARM3",
+      "name": "FARMASI LANTAI 3",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-015",
+      "code": "KEMO",
+      "name": "KEMOTERAPI",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-016",
+      "code": "HD",
+      "name": "HEMODIALISA",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-017",
+      "code": "CATH",
+      "name": "CATHLAB",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-018",
+      "code": "LDR",
+      "name": "LDR/BABY ROOM",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-019",
+      "code": "ASEPTIK",
+      "name": "ASEPTIK ROOM",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-020",
+      "code": "MCU",
+      "name": "MCU",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    },
+    {
+      "id": "UNIT-021",
+      "code": "MMCK",
+      "name": "MMCK",
+      "floorOrArea": "",
+      "picName": "",
+      "active": true
+    }
+  ],
+  "categories": [
+    {
+      "id": "CAT-001",
+      "code": "5R",
+      "name": "5R",
+      "description": "Ringkas, Rapi, Resik, Rawat, dan Rajin di area pelayanan klinis maupun penyimpanan.",
+      "active": true
+    },
+    {
+      "id": "CAT-002",
+      "code": "APD",
+      "name": "APD",
+      "description": "Ketersediaan, kepatuhan penggunaan, dan pelepasan Alat Pelindung Diri sesuai transmisi.",
+      "active": true
+    },
+    {
+      "id": "CAT-003",
+      "code": "LINGKUNGAN",
+      "name": "Kebersihan Lingkungan",
+      "description": "Dekontaminasi permukaan, pengelolaan limbah infeksius/tajam, linen, dan tata udara.",
+      "active": true
+    },
+    {
+      "id": "CAT-004",
+      "code": "ALKES",
+      "name": "Peralatan Medis",
+      "description": "Sterilitas, pemrosesan ulang (CSSD), penyimpanan instrumen, dan kalibrasi peralatan.",
+      "active": true
+    },
+    {
+      "id": "CAT-005",
+      "code": "CHECKLIST",
+      "name": "Checklist",
+      "description": "Kepatuhan bundel HAIs (VAP, ISK, IADP, IDO), kebersihan tangan, dan etiket batuk.",
+      "active": true
+    }
+  ],
+  "checklists": [
+    {
+      "id": "CHK-001",
+      "categoryId": "CAT-001",
+      "code": "5R-01",
+      "question": "Area nurse station, meja tindakan, dan troli bebas dari barang tidak terpakai (Ringkas).",
+      "standardRef": "PMK 27/2017 — PPI",
+      "active": true,
+      "order": 1
+    },
+    {
+      "id": "CHK-002",
+      "categoryId": "CAT-001",
+      "code": "5R-02",
+      "question": "Penempatan obat, BMHP, dan alat tersusun rapi dengan label identitas dan tanggal kedaluwarsa jelas (Rapi).",
+      "standardRef": "Standar Akreditasi RS — PPI",
+      "active": true,
+      "order": 2
+    },
+    {
+      "id": "CHK-003",
+      "categoryId": "CAT-001",
+      "code": "5R-03",
+      "question": "Area penyimpanan bersih, bebas debu, tidak langsung menyentuh lantai (minimal jarak 15-20 cm) (Resik).",
+      "standardRef": "PMK 27/2017 — Penyimpanan Steril",
+      "active": true,
+      "order": 3
+    },
+    {
+      "id": "CHK-004",
+      "categoryId": "CAT-001",
+      "code": "5R-04",
+      "question": "Terdapat jadwal pemeliharaan dan monitoring suhu/kelembaban ruangan yang terisi rutin (Rawat & Rajin).",
+      "standardRef": "Standar PPI Lingkungan",
+      "active": true,
+      "order": 4
+    },
+    {
+      "id": "CHK-005",
+      "categoryId": "CAT-002",
+      "code": "APD-01",
+      "question": "Ketersediaan APD lengkap (masker bedah/N95, sarung tangan, gaun, pelindung mata) di titik perawatan.",
+      "standardRef": "Kewaspadaan Standar PPI",
+      "active": true,
+      "order": 1
+    },
+    {
+      "id": "CHK-006",
+      "categoryId": "CAT-002",
+      "code": "APD-02",
+      "question": "Petugas mengenakan APD sesuai indikasi risiko paparan dan transmisi penyakit.",
+      "standardRef": "WHO & Kemenkes PPI",
+      "active": true,
+      "order": 2
+    },
+    {
+      "id": "CHK-007",
+      "categoryId": "CAT-002",
+      "code": "APD-03",
+      "question": "Petugas tidak menggunakan sarung tangan secara berulang antar pasien atau menyentuh area bersih.",
+      "standardRef": "Kewaspadaan Standar PPI",
+      "active": true,
+      "order": 3
+    },
+    {
+      "id": "CHK-008",
+      "categoryId": "CAT-002",
+      "code": "APD-04",
+      "question": "Pelepasan APD dilakukan sesuai urutan aman dan segera diikuti kebersihan tangan.",
+      "standardRef": "SOP Pemakaian & Pelepasan APD",
+      "active": true,
+      "order": 4
+    },
+    {
+      "id": "CHK-009",
+      "categoryId": "CAT-003",
+      "code": "LNG-01",
+      "question": "Permukaan high-touch (bed rail, monitor, gagang pintu) bersih dan didesinfeksi sesuai jadwal.",
+      "standardRef": "PMK 27/2017 — Pengendalian Lingkungan",
+      "active": true,
+      "order": 1
+    },
+    {
+      "id": "CHK-010",
+      "categoryId": "CAT-003",
+      "code": "LNG-02",
+      "question": "Pemilahan limbah medis (kuning), domestik (hitam), dan safety box benda tajam sesuai ketentuan (isi <= 3/4).",
+      "standardRef": "PermenLHK 56/2015 & PPI",
+      "active": true,
+      "order": 2
+    },
+    {
+      "id": "CHK-011",
+      "categoryId": "CAT-003",
+      "code": "LNG-03",
+      "question": "Pengelolaan linen kotor infeksius dan non-infeksius terpisah dalam wadah tertutup dan tidak diletakkan di lantai.",
+      "standardRef": "Standar Pengelolaan Linen RS",
+      "active": true,
+      "order": 3
+    },
+    {
+      "id": "CHK-012",
+      "categoryId": "CAT-003",
+      "code": "LNG-04",
+      "question": "Spill kit tumpahan darah/cairan tubuh tersedia lengkap, tidak kedaluwarsa, dan mudah dijangkau.",
+      "standardRef": "SOP Penanganan Tumpahan Infeksius",
+      "active": true,
+      "order": 4
+    },
+    {
+      "id": "CHK-013",
+      "categoryId": "CAT-004",
+      "code": "ALK-01",
+      "question": "Instrumen steril memiliki indikator eksternal utuh, kemasan tidak lembab/robek, dan belum kedaluwarsa.",
+      "standardRef": "Pedoman CSSD & PPI",
+      "active": true,
+      "order": 1
+    },
+    {
+      "id": "CHK-014",
+      "categoryId": "CAT-004",
+      "code": "ALK-02",
+      "question": "Peralatan semi-kritikal dan non-kritikal (stetoskop, manset, termometer) dibersihkan antar pasien.",
+      "standardRef": "Klasifikasi Spaulding — PPI",
+      "active": true,
+      "order": 2
+    },
+    {
+      "id": "CHK-015",
+      "categoryId": "CAT-004",
+      "code": "ALK-03",
+      "question": "Alat single-use tidak digunakan ulang tanpa kebijakan re-use resmi yang tervalidasi.",
+      "standardRef": "Standar PPI Peralatan Medis",
+      "active": true,
+      "order": 3
+    },
+    {
+      "id": "CHK-016",
+      "categoryId": "CAT-004",
+      "code": "ALK-04",
+      "question": "Wadah pre-cleaning / transportasi instrumen kotor menuju CSSD tertutup rapat dan berlabel biohazard.",
+      "standardRef": "SOP Dekontaminasi Awal",
+      "active": true,
+      "order": 4
+    },
+    {
+      "id": "CHK-017",
+      "categoryId": "CAT-005",
+      "code": "CHK-01",
+      "question": "Fasilitas kebersihan tangan (handrub di setiap bed/area kerja, wastafel, sabun, tisu) berfungsi optimal.",
+      "standardRef": "WHO 5 Moments Hand Hygiene",
+      "active": true,
+      "order": 1
+    },
+    {
+      "id": "CHK-018",
+      "categoryId": "CAT-005",
+      "code": "CHK-02",
+      "question": "Kepatuhan kebersihan tangan petugas sesuai 5 momen dan 6 langkah WHO teramati konsisten.",
+      "standardRef": "WHO Hand Hygiene Guidelines",
+      "active": true,
+      "order": 2
+    },
+    {
+      "id": "CHK-019",
+      "categoryId": "CAT-005",
+      "code": "CHK-03",
+      "question": "Penerapan bundel pencegahan HAIs (pemasangan/perawatan infus, kateter urin, ventilator) sesuai checklist.",
+      "standardRef": "Bundle HAIs Kemenkes",
+      "active": true,
+      "order": 3
+    },
+    {
+      "id": "CHK-020",
+      "categoryId": "CAT-005",
+      "code": "CHK-04",
+      "question": "Praktik penyuntikan aman (one needle, one syringe, one time) dan pelabelan vial multidose terpenuhi.",
+      "standardRef": "Safe Injection Practice — PPI",
+      "active": true,
+      "order": 4
+    }
+  ],
+  "audits": [],
+  "logs": [],
+  "settings": {
+    "hospitalName": "Rumah Sakit Umum — Komite PPI",
+    "hospitalAddress": "Komite Pencegahan dan Pengendalian Infeksi (PPI)",
+    "appName": "Dashboard Audit Supervisi PPI",
+    "logoDataUrl": "",
+    "auditPeriodLabel": "Periode Audit 2026",
+    "auditPeriodStart": "2026-01-01",
+    "auditPeriodEnd": "2026-12-31",
+    "complianceTarget": 85,
+    "gasWebAppUrl": "1234567",
+    "autoSyncGas": false,
+    "lastGasSyncStatus": "idle"
+  }
+}
