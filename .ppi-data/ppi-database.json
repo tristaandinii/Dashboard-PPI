@@ -9,8 +9,8 @@
       "email": "admin.ppi@mayapadahospital.com",
       "active": true,
       "createdAt": "2026-12-09T15:02:47.498Z",
-      "passwordHash": "f8f9fb95113a5523aee176e07f4324817feca00692662765730d07dcad0d642031a9df865a817932f3769a8526d1b5d6f4a1bae02a7a50c5f9a3c1b432b66f7c",
-      "passwordSalt": "17f86fed8f043998b8893d526e918e37"
+      "passwordHash": "5ba771bfb1a785c857cb0a1124c464b6e52f5228219c7e0bacfa138dca1c59952f4e2d6a4415e37c4e3cbf63fde10bd00832f027c2bdc4ab1aa0320979a6483a",
+      "passwordSalt": "22bfbad3a87d5736b1185726a02ac018"
     },
     {
       "id": "USR-PIN-PPI",
@@ -21,7 +21,7 @@
       "email": "ppi.kuningan@mayapadahospital.com",
       "active": true,
       "createdAt": "2026-12-09T15:02:47.884Z",
-      "lastLoginAt": "2026-12-09T15:02:47.884Z",
+      "lastLoginAt": "2026-12-09T15:55:38.126Z",
       "authProvider": "pin",
       "passwordHash": "dda22d4012be55e213bea780168dd159006f6388f246f1e9d1614b047a7927c6a604b912c65fbdddb5aa68c6ecfa8ae8a68d7e6534a0bdde70d98984c6ee5a86",
       "passwordSalt": "bc0988746248a65ef73bb24272be4737"
@@ -439,6 +439,61 @@
   ],
   "audits": [],
   "logs": [
+    {
+      "id": "LOG-1796831738487-CDC5",
+      "timestamp": "2026-12-09T15:55:38.487Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "LOGOUT",
+      "entityType": "SESSION",
+      "entityId": "USR-PIN-PPI",
+      "details": "Logout dari aplikasi"
+    },
+    {
+      "id": "LOG-1796831738126-DB1F",
+      "timestamp": "2026-12-09T15:55:38.126Z",
+      "userId": "USR-PIN-PPI",
+      "username": "ipcn.pin",
+      "role": "super_admin",
+      "action": "LOGIN_PIN",
+      "entityType": "SESSION",
+      "entityId": "USR-PIN-PPI",
+      "details": "Login PIN berhasil sebagai super_admin"
+    },
+    {
+      "id": "LOG-1796831737800-3D17",
+      "timestamp": "2026-12-09T15:55:37.800Z",
+      "userId": "SYSTEM",
+      "username": "pin-attempt",
+      "role": "viewer",
+      "action": "LOGIN_PIN_FAILED",
+      "entityType": "SESSION",
+      "entityId": "pin:10.99.99.19",
+      "details": "Percobaan PIN gagal berulang — dikunci sementara 30 detik"
+    },
+    {
+      "id": "LOG-1796831737732-9332",
+      "timestamp": "2026-12-09T15:55:37.733Z",
+      "userId": "SYSTEM",
+      "username": "pin-attempt",
+      "role": "viewer",
+      "action": "LOGIN_PIN_FAILED",
+      "entityType": "SESSION",
+      "entityId": "pin:10.99.99.19",
+      "details": "Percobaan PIN salah (sisa percobaan: 1)"
+    },
+    {
+      "id": "LOG-1796831737652-5C02",
+      "timestamp": "2026-12-09T15:55:37.653Z",
+      "userId": "SYSTEM",
+      "username": "pin-attempt",
+      "role": "viewer",
+      "action": "LOGIN_PIN_FAILED",
+      "entityType": "SESSION",
+      "entityId": "pin:10.99.99.19",
+      "details": "Percobaan PIN salah (sisa percobaan: 2)"
+    },
     {
       "id": "LOG-1796828567971-15DC",
       "timestamp": "2026-12-09T15:02:47.972Z",

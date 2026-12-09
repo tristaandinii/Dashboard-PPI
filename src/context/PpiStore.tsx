@@ -323,6 +323,13 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           error: 'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu coba kembali.',
         };
       }
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        return {
+          ok: false,
+          error: `Domain "${host}" belum didaftarkan pada Firebase Authentication (Authorized Domains). Tambahkan domain tersebut di Firebase Console, atau masuk menggunakan PIN 6 digit.`,
+        };
+      }
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Gagal melakukan autentikasi Google.',

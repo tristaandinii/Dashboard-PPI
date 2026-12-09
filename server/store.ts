@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   normalizeAnswer,
@@ -41,9 +42,13 @@ export interface PersistedSessionRecord {
   expiresAt: number;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.ppi-data');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const BUNDLED_DATA_DIR = path.resolve(process.cwd(), '.ppi-data');
+const DATA_DIR = IS_VERCEL ? path.join(os.tmpdir(), 'mhk-ppi-data') : BUNDLED_DATA_DIR;
 const DB_FILE = path.join(DATA_DIR, 'ppi-database.json');
+const SEED_DB_FILE = path.join(BUNDLED_DATA_DIR, 'ppi-database.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'ppi-sessions.json');
+const REVOKED_SESSIONS_FILE = path.join(DATA_DIR, 'ppi-revoked-sessions.json');
 
 // Pre-computed scrypt hash + salt for default server-side 6-digit access PIN (overridable via PPI_LOGIN_PIN env var)
 const DEFAULT_PIN_SALT = 'ca7b071c08447c108a7a8dba42c2af94';
@@ -287,8 +292,13 @@ let memoryDb: PersistedDatabase | null = null;
 export function loadDatabase(): PersistedDatabase {
   if (memoryDb) return memoryDb;
   try {
-    if (fs.existsSync(DB_FILE)) {
-      const raw = fs.readFileSync(DB_FILE, 'utf-8');
+    const sourceFile = fs.existsSync(DB_FILE)
+      ? DB_FILE
+      : IS_VERCEL && fs.existsSync(SEED_DB_FILE)
+      ? SEED_DB_FILE
+      : '';
+    if (sourceFile) {
+      const raw = fs.readFileSync(sourceFile, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
       const units = (Array.isArray(parsed.units) && parsed.units.length > 0
         ? parsed.units
@@ -514,25 +524,93 @@ export function getSessionRecord(token: string): PersistedSessionRecord | null {
   return rec;
 }
 
-export function revokeSessionToken(token: string): void {
+// Revoked token hash cache (supports immediate server-side logout even for stateless signed tokens)
+let revokedCache: Map<string, number> | null = null;
+
+function loadRevokedCache(): Map<string, number> {
+  if (revokedCache) return revokedCache;
+  const map = new Map<string, number>();
+  const now = Date.now();
+  try {
+    if (fs.existsSync(REVOKED_SESSIONS_FILE)) {
+      const raw = fs.readFileSync(REVOKED_SESSIONS_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as Array<{ tokenHash: string; expiresAt: number }>;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item?.tokenHash && typeof item.expiresAt === 'number' && item.expiresAt > now) {
+            map.set(item.tokenHash, item.expiresAt);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore unreadable cache
+  }
+  revokedCache = map;
+  return map;
+}
+
+function persistRevokedCache(map: Map<string, number>): void {
+  const now = Date.now();
+  const active: Array<{ tokenHash: string; expiresAt: number }> = [];
+  for (const [tokenHash, expiresAt] of map.entries()) {
+    if (expiresAt > now) {
+      active.push({ tokenHash, expiresAt });
+    } else {
+      map.delete(tokenHash);
+    }
+  }
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(REVOKED_SESSIONS_FILE, JSON.stringify(active, null, 2), 'utf-8');
+  } catch {
+    // ignore persistence errors on ephemeral serverless fs
+  }
+}
+
+export function isSessionTokenRevoked(token: string): boolean {
+  const map = loadRevokedCache();
+  const tokenHash = hashSessionToken(token);
+  const exp = map.get(tokenHash);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    map.delete(tokenHash);
+    return false;
+  }
+  return true;
+}
+
+export function revokeSessionToken(token: string, expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 7): void {
   const map = loadSessionCache();
   const tokenHash = hashSessionToken(token);
   if (map.delete(tokenHash)) {
     persistSessionCache(map);
   }
+  const rev = loadRevokedCache();
+  rev.set(tokenHash, expiresAt);
+  persistRevokedCache(rev);
 }
 
 export function revokeSessionsByUserId(userId: string, exceptToken?: string): void {
   const map = loadSessionCache();
   const exceptHash = exceptToken ? hashSessionToken(exceptToken) : '';
+  const rev = loadRevokedCache();
   let changed = false;
+  let revChanged = false;
   for (const [key, rec] of map.entries()) {
     if (rec.userId === userId && key !== exceptHash) {
       map.delete(key);
+      rev.set(key, rec.expiresAt);
       changed = true;
+      revChanged = true;
     }
   }
   if (changed) {
     persistSessionCache(map);
+  }
+  if (revChanged) {
+    persistRevokedCache(rev);
   }
 }
