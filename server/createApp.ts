@@ -43,8 +43,10 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
 const IS_VERCEL = Boolean(process.env.VERCEL);
 
 const SESSION_COOKIE_NAME = 'mhk_ppi_session';
+const SETTINGS_COOKIE_NAME = 'mhk_ppi_cfg';
 const SESSION_TTL_STANDARD_MS = 1000 * 60 * 60 * 12; // 12 hours
 const SESSION_TTL_REMEMBER_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const SETTINGS_COOKIE_MAX_AGE_SEC = 60 * 60 * 24 * 365; // 1 year
 
 // Load Firebase web config for server-side Google ID token verification (public client config)
 interface FirebaseClientConfig {
@@ -133,14 +135,109 @@ function setSessionCookie(req: Request, res: Response, token: string, ttlMs: num
   const attrs = isSecureRequest(req)
     ? `Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
     : `Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`;
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`);
+  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`);
 }
 
 function clearSessionCookie(req: Request, res: Response): void {
   const attrs = isSecureRequest(req)
     ? 'Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned'
     : 'Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs}`);
+  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs}`);
+}
+
+interface SignedSettingsCookiePayload {
+  hn?: string;
+  ha?: string;
+  an?: string;
+  apl?: string;
+  ct?: number;
+  gas?: string;
+  sn?: string;
+  su?: string;
+  as?: boolean;
+  lsa?: string;
+  lss?: 'idle' | 'syncing' | 'success' | 'error';
+  lsm?: string;
+  ua: number;
+}
+
+function setSettingsCookie(req: Request, res: Response, settings: PersistedDatabase['settings']): void {
+  const payload: SignedSettingsCookiePayload = {
+    hn: (settings.hospitalName || '').slice(0, 140),
+    ha: (settings.hospitalAddress || '').slice(0, 240),
+    an: (settings.appName || '').slice(0, 120),
+    apl: (settings.auditPeriodLabel || '').slice(0, 80),
+    ct: settings.complianceTarget,
+    gas: (settings.gasWebAppUrl || '').slice(0, 1200),
+    sn: (settings.spreadsheetName || '').slice(0, 120),
+    su: (settings.spreadsheetUrl || '').slice(0, 1200),
+    as: Boolean(settings.autoSyncGas),
+    lsa: settings.lastGasSyncAt || undefined,
+    lss: settings.lastGasSyncStatus || 'idle',
+    lsm: (settings.lastGasSyncMessage || '').slice(0, 180) || undefined,
+    ua: settings.updatedAt || Date.now(),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(`cfg:${encoded}`)
+    .digest('base64url');
+  const value = `v1.${encoded}.${sig}`;
+  if (value.length > 3800) return;
+  const attrs = isSecureRequest(req)
+    ? `Path=/; Max-Age=${SETTINGS_COOKIE_MAX_AGE_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`
+    : `Path=/; Max-Age=${SETTINGS_COOKIE_MAX_AGE_SEC}; HttpOnly; SameSite=Lax`;
+  res.append('Set-Cookie', `${SETTINGS_COOKIE_NAME}=${encodeURIComponent(value)}; ${attrs}`);
+}
+
+function rehydrateSettingsFromCookie(req: Request, db: PersistedDatabase): void {
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies[SETTINGS_COOKIE_NAME];
+  if (!raw) return;
+  const parts = raw.split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1') return;
+  const [, encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(`cfg:${encoded}`)
+    .digest('base64url');
+  try {
+    const a = Buffer.from(sig, 'utf-8');
+    const b = Buffer.from(expectedSig, 'utf-8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return;
+  } catch {
+    return;
+  }
+
+  let parsed: SignedSettingsCookiePayload;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as SignedSettingsCookiePayload;
+  } catch {
+    return;
+  }
+
+  const cookieUpdatedAt = typeof parsed.ua === 'number' && Number.isFinite(parsed.ua) ? parsed.ua : 0;
+  const dbUpdatedAt = typeof db.settings.updatedAt === 'number' && Number.isFinite(db.settings.updatedAt) ? db.settings.updatedAt : 0;
+  if (cookieUpdatedAt <= dbUpdatedAt) return;
+
+  db.settings = {
+    ...db.settings,
+    hospitalName: parsed.hn || db.settings.hospitalName,
+    hospitalAddress: parsed.ha ?? db.settings.hospitalAddress,
+    appName: parsed.an || db.settings.appName,
+    auditPeriodLabel: parsed.apl ?? db.settings.auditPeriodLabel,
+    complianceTarget:
+      typeof parsed.ct === 'number' && Number.isFinite(parsed.ct) ? parsed.ct : db.settings.complianceTarget,
+    gasWebAppUrl: parsed.gas !== undefined ? parsed.gas : db.settings.gasWebAppUrl,
+    spreadsheetName: parsed.sn !== undefined ? parsed.sn : db.settings.spreadsheetName,
+    spreadsheetUrl: parsed.su !== undefined ? parsed.su : db.settings.spreadsheetUrl,
+    autoSyncGas: parsed.as !== undefined ? Boolean(parsed.as) : db.settings.autoSyncGas,
+    lastGasSyncAt: parsed.lsa ?? db.settings.lastGasSyncAt,
+    lastGasSyncStatus: parsed.lss ?? db.settings.lastGasSyncStatus,
+    lastGasSyncMessage: parsed.lsm ?? db.settings.lastGasSyncMessage,
+    updatedAt: cookieUpdatedAt,
+  };
+  saveDatabase(db);
 }
 
 function createSessionToken(
@@ -719,7 +816,7 @@ async function syncToGas(
   try {
     const upstream = await fetch(validated.url.toString(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
       redirect: 'follow',
     });
@@ -742,14 +839,21 @@ async function syncToGas(
   }
 }
 
+function isValidGasExecUrlServer(url: string): boolean {
+  const trimmed = (url || '').trim();
+  return trimmed.startsWith('https://script.google.com/macros/s/') && trimmed.endsWith('/exec');
+}
+
 async function triggerAutoSyncIfEnabled(db: PersistedDatabase, actor: StoredUser) {
-  if (!db.settings.autoSyncGas || !db.settings.gasWebAppUrl) return;
-  const result = await syncToGas(db.settings.gasWebAppUrl, 'push', actor, db);
+  const targetUrl = (db.settings.gasWebAppUrl || '').trim();
+  if (!db.settings.autoSyncGas || !isValidGasExecUrlServer(targetUrl)) return;
+  const result = await syncToGas(targetUrl, 'push', actor, db);
   db.settings.lastGasSyncAt = new Date().toISOString();
   db.settings.lastGasSyncStatus = result?.ok ? 'success' : 'error';
   db.settings.lastGasSyncMessage = result?.ok
     ? 'Sinkronisasi otomatis ke Google Sheets berhasil.'
     : result?.error || 'Sinkronisasi otomatis gagal.';
+  db.settings.updatedAt = Date.now();
   saveDatabase(db);
 }
 
@@ -758,8 +862,12 @@ export function createApiApp(): Express {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '18mb' }));
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (req.headers.cookie && req.headers.cookie.includes(`${SETTINGS_COOKIE_NAME}=`)) {
+      const db = loadDatabase();
+      rehydrateSettingsFromCookie(req, db);
+    }
     next();
   });
 
@@ -2100,6 +2208,11 @@ export function createApiApp(): Express {
       nextSpreadsheetUrl = sheetCheck.value;
     }
 
+    const gasUrlChanged = body.gasWebAppUrl !== undefined && nextGasUrl !== (db.settings.gasWebAppUrl || '');
+    const requestedAutoSync =
+      body.autoSyncGas !== undefined ? Boolean(body.autoSyncGas) : db.settings.autoSyncGas;
+    const nextAutoSyncGas = requestedAutoSync && isValidGasExecUrlServer(nextGasUrl);
+
     db.settings = {
       ...db.settings,
       hospitalName: sanitizeText(body.hospitalName, 140) || db.settings.hospitalName,
@@ -2121,12 +2234,19 @@ export function createApiApp(): Express {
           ? sanitizeText(body.spreadsheetName, 120)
           : db.settings.spreadsheetName,
       spreadsheetUrl: nextSpreadsheetUrl,
-      autoSyncGas:
-        body.autoSyncGas !== undefined ? Boolean(body.autoSyncGas) : db.settings.autoSyncGas,
+      autoSyncGas: nextAutoSyncGas,
+      ...(gasUrlChanged
+        ? {
+            lastGasSyncStatus: 'idle' as const,
+            lastGasSyncMessage: '',
+          }
+        : {}),
+      updatedAt: Date.now(),
     };
 
     appendLog(db, actor, 'UPDATE_SETTINGS', 'SETTINGS', 'SETTINGS', 'Perbarui identitas RS dan pengaturan sistem');
     saveDatabase(db);
+    setSettingsCookie(req, res, db.settings);
     res.json({ ok: true, settings: db.settings });
   });
 
@@ -2143,18 +2263,33 @@ export function createApiApp(): Express {
     }
 
     const urlToUse =
-      sanitizeText(req.body?.webAppUrl, 400) ||
+      sanitizeText(req.body?.webAppUrl, 2000) ||
       db.settings.gasWebAppUrl ||
       (process.env.GAS_WEB_APP_URL ?? '').trim();
     if (!urlToUse) {
       return res.status(400).json({ ok: false, error: 'URL Web App Google Apps Script belum diisi.' });
     }
 
+    if (req.body?.spreadsheetName !== undefined) {
+      const incomingName = sanitizeText(req.body.spreadsheetName, 120);
+      if (incomingName) db.settings.spreadsheetName = incomingName;
+    }
+    if (req.body?.spreadsheetUrl !== undefined) {
+      const incomingSheet = normalizeSafeHttpUrl(String(req.body.spreadsheetUrl ?? ''), 2000);
+      if (incomingSheet.ok && incomingSheet.value) {
+        db.settings.spreadsheetUrl = incomingSheet.value;
+      }
+    }
+    if (req.body?.autoSyncGas !== undefined) {
+      db.settings.autoSyncGas = Boolean(req.body.autoSyncGas);
+    }
+
     const result = await syncToGas(urlToUse, action, actor, db);
     const now = new Date().toISOString();
 
     if (result?.ok) {
-      db.settings.gasWebAppUrl = urlToUse;
+      const normalizedGas = normalizeSafeHttpUrl(urlToUse, 2000);
+      db.settings.gasWebAppUrl = normalizedGas.ok ? normalizedGas.value : urlToUse;
       db.settings.lastGasSyncAt = now;
       db.settings.lastGasSyncStatus = 'success';
       if (typeof result.spreadsheetName === 'string' && result.spreadsheetName.trim()) {
@@ -2166,6 +2301,7 @@ export function createApiApp(): Express {
       }
       const syncMsg = String(result.message || `Aksi ${action} berhasil.`);
       db.settings.lastGasSyncMessage = syncMsg;
+      db.settings.updatedAt = Date.now();
 
       if (action === 'pull' && result.data) {
         if (Array.isArray(result.data.units) && result.data.units.length > 0) db.units = result.data.units;
@@ -2178,6 +2314,7 @@ export function createApiApp(): Express {
 
       appendLog(db, actor, `GAS_${String(action).toUpperCase()}`, 'GOOGLE_SHEETS', 'SYNC', syncMsg);
       saveDatabase(db);
+      setSettingsCookie(req, res, db.settings);
       return res.json({
         ok: true,
         message: db.settings.lastGasSyncMessage,
@@ -2189,7 +2326,9 @@ export function createApiApp(): Express {
     db.settings.lastGasSyncAt = now;
     db.settings.lastGasSyncStatus = 'error';
     db.settings.lastGasSyncMessage = result?.error || 'Sinkronisasi gagal.';
+    db.settings.updatedAt = Date.now();
     saveDatabase(db);
+    setSettingsCookie(req, res, db.settings);
     return res.status(502).json({ ok: false, error: db.settings.lastGasSyncMessage });
   });
 

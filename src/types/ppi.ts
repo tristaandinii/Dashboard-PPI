@@ -188,6 +188,7 @@ export interface AppSettings {
   lastGasSyncAt?: string;
   lastGasSyncStatus?: 'idle' | 'syncing' | 'success' | 'error';
   lastGasSyncMessage?: string;
+  updatedAt?: number;
 }
 
 export interface FullAppState {

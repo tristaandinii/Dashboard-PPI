@@ -150,7 +150,7 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
 
     const upstream = await fetch(validated.url.toString(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(bodyPayload),
       redirect: 'follow',
     });

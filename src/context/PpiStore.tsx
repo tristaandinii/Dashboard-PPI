@@ -10,6 +10,36 @@ import type {
 } from '../types/ppi';
 import { signInWithGooglePopup, signOutGoogleAuth } from '../services/googleAuth';
 
+export const ACTIVE_GAS_URL_STORAGE_KEY = 'mhk_ppi_active_gas_url';
+
+export function isValidGasExecUrl(url: string): boolean {
+  const trimmed = (url || '').trim();
+  return trimmed.startsWith('https://script.google.com/macros/s/') && trimmed.endsWith('/exec');
+}
+
+function readStoredActiveGasUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(ACTIVE_GAS_URL_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredActiveGasUrl(url: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const cleaned = url.trim();
+    if (cleaned) {
+      window.localStorage.setItem(ACTIVE_GAS_URL_STORAGE_KEY, cleaned);
+    } else {
+      window.localStorage.removeItem(ACTIVE_GAS_URL_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+
 export interface ToastNotice {
   id: string;
   type: 'success' | 'error' | 'info';
@@ -47,6 +77,7 @@ interface PpiContextValue {
   nextAuditNumber: string;
   loadingState: boolean;
   syncingGas: boolean;
+  activeGasUrl: string;
   activePage: NavPage;
   editingAudit: AuditRecord | null;
   navFilterPreset: NavFilterPreset | null;
@@ -59,8 +90,10 @@ interface PpiContextValue {
   clearNavFilterPreset: () => void;
   setEditingAudit: (audit: AuditRecord | null) => void;
   setSmartSearchOpen: (open: boolean) => void;
+  setActiveGasUrl: (url: string) => void;
   updateCurrentUser: (user: UserAccount) => void;
   updateSettingsLocal: (settings: AppSettings) => void;
+  replaceStateLocal: (nextState: FullAppState) => void;
   notify: (type: ToastNotice['type'], message: string) => void;
   dismissToast: (id: string) => void;
   refreshState: () => Promise<void>;
@@ -97,11 +130,24 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logoDataUrl: '',
   });
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const currentUserRef = useRef<UserAccount | null>(null);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
   const [state, setState] = useState<FullAppState | null>(null);
   const [nextAuditNumber, setNextAuditNumber] = useState<string>('');
   const [loadingState, setLoadingState] = useState(false);
   const [syncingGas, setSyncingGas] = useState(false);
+  const [activeGasUrl, setActiveGasUrlState] = useState<string>(() => readStoredActiveGasUrl());
+  const activeGasUrlRef = useRef<string>(activeGasUrl);
   const [activePage, setActivePageState] = useState<NavPage>('dashboard');
+
+  const setActiveGasUrl = useCallback((url: string) => {
+    const cleaned = url.trim();
+    activeGasUrlRef.current = cleaned;
+    setActiveGasUrlState(cleaned);
+    writeStoredActiveGasUrl(cleaned);
+  }, []);
   const [editingAudit, setEditingAudit] = useState<AuditRecord | null>(null);
   const [navFilterPreset, setNavFilterPreset] = useState<NavFilterPreset | null>(null);
   const [smartSearchOpen, setSmartSearchOpen] = useState(false);
@@ -155,7 +201,7 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         const json = await res.json().catch(() => ({}));
         const isAuthEndpoint = path.startsWith('/api/auth/');
-        if (res.status === 401 && !isAuthEndpoint && (tokenRef.current || currentUser)) {
+        if (res.status === 401 && !isAuthEndpoint && (tokenRef.current || currentUserRef.current)) {
           tokenRef.current = null;
           setCurrentUser(null);
           setState(null);
@@ -173,29 +219,52 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
     },
-    [currentUser, notify]
+    [notify]
   );
+
+  const mergeIncomingState = useCallback((incoming: FullAppState) => {
+    const storedUrl = activeGasUrlRef.current;
+    const serverUrl = (incoming.settings?.gasWebAppUrl || '').trim();
+    // Hydrate localStorage activeGasUrl once if empty and server already has a saved URL
+    if (!storedUrl && serverUrl) {
+      activeGasUrlRef.current = serverUrl;
+      setActiveGasUrlState(serverUrl);
+      writeStoredActiveGasUrl(serverUrl);
+    }
+
+    let effectiveSettings: AppSettings = incoming.settings;
+    setState((prev) => {
+      const prevTs = prev?.settings?.updatedAt ?? 0;
+      const nextTs = incoming.settings?.updatedAt ?? 0;
+      const baseSettings = prev && prevTs > nextTs ? prev.settings : incoming.settings;
+      const resolvedGasUrl = activeGasUrlRef.current || (baseSettings?.gasWebAppUrl || '').trim();
+      effectiveSettings = {
+        ...baseSettings,
+        gasWebAppUrl: resolvedGasUrl,
+      };
+      return { ...incoming, settings: effectiveSettings };
+    });
+    if (effectiveSettings) {
+      setAuthStatus((prev) => ({
+        ...prev,
+        hospitalName: effectiveSettings.hospitalName,
+        appName: effectiveSettings.appName,
+        logoDataUrl: effectiveSettings.logoDataUrl,
+      }));
+    }
+  }, []);
 
   const refreshState = useCallback(async () => {
     setLoadingState(true);
     const res = await apiFetch<{ ok: true; data: FullAppState; nextAuditNumber: string }>('/api/state');
     setLoadingState(false);
     if (res.ok && res.data) {
-      setState(res.data.data);
+      mergeIncomingState(res.data.data);
       setNextAuditNumber(res.data.nextAuditNumber || '');
-      const settings: AppSettings | undefined = res.data.data.settings;
-      if (settings) {
-        setAuthStatus((prev) => ({
-          ...prev,
-          hospitalName: settings.hospitalName,
-          appName: settings.appName,
-          logoDataUrl: settings.logoDataUrl,
-        }));
-      }
     } else if (res.error) {
       notify('error', res.error);
     }
-  }, [apiFetch, notify]);
+  }, [apiFetch, mergeIncomingState, notify]);
 
   const updateSettingsLocal = useCallback((settings: AppSettings) => {
     setState((prev) => (prev ? { ...prev, settings } : prev));
@@ -206,6 +275,13 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       logoDataUrl: settings.logoDataUrl,
     }));
   }, []);
+
+  const replaceStateLocal = useCallback(
+    (nextState: FullAppState) => {
+      mergeIncomingState(nextState);
+    },
+    [mergeIncomingState]
+  );
 
   const loadAuthStatusAndRestoreSession = useCallback(async () => {
     try {
@@ -255,26 +331,41 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [loadAuthStatusAndRestoreSession]);
 
   const triggerQuickSync = useCallback(async () => {
-    if (!state?.settings.gasWebAppUrl) {
-      await refreshState();
-      notify('info', 'Data lokal diperbarui. Hubungkan URL Google Apps Script di menu Admin & Pengaturan untuk sinkronisasi Google Sheets.');
+    const targetUrl = activeGasUrlRef.current.trim();
+    if (!targetUrl || !isValidGasExecUrl(targetUrl)) {
+      notify(
+        'info',
+        'Simpan URL Web App Google Apps Script yang valid (https://script.google.com/macros/s/.../exec) di menu Admin & Pengaturan terlebih dahulu.'
+      );
       return;
     }
     setSyncingGas(true);
     const res = await apiFetch<{ ok: true; message: string; state?: FullAppState }>('/api/gas/sync', {
       method: 'POST',
-      body: JSON.stringify({ action: 'push' }),
+      body: JSON.stringify({ action: 'push', webAppUrl: targetUrl }),
     });
     setSyncingGas(false);
     if (res.ok && res.data) {
-      if (res.data.state) setState(res.data.state);
+      if (res.data.state) mergeIncomingState(res.data.state);
       else await refreshState();
       notify('success', res.data.message || 'Sinkronisasi Google Sheets berhasil.');
     } else {
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                lastGasSyncStatus: 'error',
+                lastGasSyncMessage: res.error || 'Sinkronisasi Google Sheets gagal.',
+                updatedAt: Date.now(),
+              },
+            }
+          : prev
+      );
       notify('error', res.error || 'Sinkronisasi Google Sheets gagal.');
-      await refreshState();
     }
-  }, [apiFetch, notify, refreshState, state?.settings.gasWebAppUrl]);
+  }, [apiFetch, mergeIncomingState, notify, refreshState]);
 
   const bootstrapAdmin = useCallback(
     async (payload: { username: string; fullName: string; email: string; password: string }) => {
@@ -474,6 +565,7 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nextAuditNumber,
         loadingState,
         syncingGas,
+        activeGasUrl,
         activePage,
         editingAudit,
         navFilterPreset,
@@ -486,8 +578,10 @@ export const PpiProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearNavFilterPreset,
         setEditingAudit,
         setSmartSearchOpen,
+        setActiveGasUrl,
         updateCurrentUser: setCurrentUser,
         updateSettingsLocal,
+        replaceStateLocal,
         notify,
         dismissToast,
         refreshState,

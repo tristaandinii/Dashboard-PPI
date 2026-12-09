@@ -15,11 +15,12 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { usePpiStore } from '../../context/PpiStore';
+import { isValidGasExecUrl, usePpiStore } from '../../context/PpiStore';
 import {
   getRoleLabel,
   isSuperAdminRole,
   type AppSettings,
+  type FullAppState,
   type MasterCategory,
   type MasterChecklistItem,
   type UserAccount,
@@ -31,7 +32,17 @@ import { GlassModal } from './GlassModal';
 type AdminTab = 'users' | 'categories' | 'hospital' | 'sheets' | 'logs';
 
 export const PpiSettingsView: React.FC = () => {
-  const { currentUser, state, apiFetch, refreshState, updateSettingsLocal, notify } = usePpiStore();
+  const {
+    currentUser,
+    state,
+    activeGasUrl,
+    setActiveGasUrl,
+    apiFetch,
+    refreshState,
+    updateSettingsLocal,
+    replaceStateLocal,
+    notify,
+  } = usePpiStore();
   const [tab, setTab] = useState<AdminTab>('users');
 
   // --- Users state ---
@@ -64,7 +75,8 @@ export const PpiSettingsView: React.FC = () => {
   const [appName, setAppName] = useState(state?.settings.appName || 'Dashboard Audit Supervisi PPI');
   const [auditPeriodLabel, setAuditPeriodLabel] = useState(state?.settings.auditPeriodLabel || '');
   const [complianceTarget, setComplianceTarget] = useState(state?.settings.complianceTarget ?? 85);
-  const [gasWebAppUrl, setGasWebAppUrl] = useState(state?.settings.gasWebAppUrl || '');
+  // Separate draft input state from activeGasUrl (persisted in localStorage & used for fetch/sync)
+  const [draftGasUrl, setDraftGasUrl] = useState(activeGasUrl || state?.settings.gasWebAppUrl || '');
   const [spreadsheetName, setSpreadsheetName] = useState(state?.settings.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
   const [spreadsheetUrl, setSpreadsheetUrl] = useState(state?.settings.spreadsheetUrl || '');
   const [autoSyncGas, setAutoSyncGas] = useState(Boolean(state?.settings.autoSyncGas));
@@ -72,33 +84,40 @@ export const PpiSettingsView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const lastSettingsSigRef = useRef<string>('');
+  const dirtyHospitalRef = useRef<boolean>(false);
+  const dirtySheetsRef = useRef<boolean>(false);
 
   useEffect(() => {
     const s = state?.settings;
     if (!s) return;
+    const effectiveGasUrl = activeGasUrl || s.gasWebAppUrl || '';
     const sig = JSON.stringify({
       hospitalName: s.hospitalName || '',
       hospitalAddress: s.hospitalAddress || '',
       appName: s.appName || '',
       auditPeriodLabel: s.auditPeriodLabel || '',
       complianceTarget: s.complianceTarget ?? 85,
-      gasWebAppUrl: s.gasWebAppUrl || '',
+      gasWebAppUrl: effectiveGasUrl,
       spreadsheetName: s.spreadsheetName || '',
       spreadsheetUrl: s.spreadsheetUrl || '',
       autoSyncGas: Boolean(s.autoSyncGas),
     });
     if (sig === lastSettingsSigRef.current) return;
     lastSettingsSigRef.current = sig;
-    setHospitalName(s.hospitalName || 'Mayapada Hospital Kuningan');
-    setHospitalAddress(s.hospitalAddress || '');
-    setAppName(s.appName || 'Dashboard Audit Supervisi PPI');
-    setAuditPeriodLabel(s.auditPeriodLabel || '');
-    setComplianceTarget(s.complianceTarget ?? 85);
-    setGasWebAppUrl(s.gasWebAppUrl || '');
-    setSpreadsheetName(s.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
-    setSpreadsheetUrl(s.spreadsheetUrl || '');
-    setAutoSyncGas(Boolean(s.autoSyncGas));
-  }, [state?.settings]);
+    if (!dirtyHospitalRef.current) {
+      setHospitalName(s.hospitalName || 'Mayapada Hospital Kuningan');
+      setHospitalAddress(s.hospitalAddress || '');
+      setAppName(s.appName || 'Dashboard Audit Supervisi PPI');
+      setAuditPeriodLabel(s.auditPeriodLabel || '');
+      setComplianceTarget(s.complianceTarget ?? 85);
+    }
+    if (!dirtySheetsRef.current) {
+      setDraftGasUrl(effectiveGasUrl);
+      setSpreadsheetName(s.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
+      setSpreadsheetUrl(s.spreadsheetUrl || '');
+      setAutoSyncGas(Boolean(s.autoSyncGas));
+    }
+  }, [activeGasUrl, state?.settings]);
 
   useEffect(() => {
     if (!selectedCatId && state?.categories[0]) {
@@ -265,6 +284,9 @@ export const PpiSettingsView: React.FC = () => {
   const handleSaveSettings = async (e?: React.FormEvent, scope: 'all' | 'hospital' | 'sheets' = 'all') => {
     if (e) e.preventDefault();
     setBusy(true);
+    const trimmedDraftGasUrl = draftGasUrl.trim();
+    const effectiveAutoSync = isValidGasExecUrl(trimmedDraftGasUrl) ? autoSyncGas : false;
+
     const payload: Record<string, unknown> =
       scope === 'hospital'
         ? {
@@ -276,10 +298,10 @@ export const PpiSettingsView: React.FC = () => {
           }
         : scope === 'sheets'
         ? {
-            gasWebAppUrl,
+            gasWebAppUrl: trimmedDraftGasUrl,
             spreadsheetName,
             spreadsheetUrl,
-            autoSyncGas,
+            autoSyncGas: effectiveAutoSync,
           }
         : {
             hospitalName,
@@ -287,10 +309,10 @@ export const PpiSettingsView: React.FC = () => {
             appName,
             auditPeriodLabel,
             complianceTarget,
-            gasWebAppUrl,
+            gasWebAppUrl: trimmedDraftGasUrl,
             spreadsheetName,
             spreadsheetUrl,
-            autoSyncGas,
+            autoSyncGas: effectiveAutoSync,
           };
 
     const res = await apiFetch<{ ok: true; settings: AppSettings }>('/api/settings', {
@@ -299,13 +321,29 @@ export const PpiSettingsView: React.FC = () => {
     });
     setBusy(false);
     if (res.ok) {
+      if (scope === 'hospital' || scope === 'all') dirtyHospitalRef.current = false;
+      if (scope === 'sheets' || scope === 'all') dirtySheetsRef.current = false;
       if (res.data?.settings) {
+        const savedGasUrl = (res.data.settings.gasWebAppUrl || '').trim();
+        if (scope === 'sheets' || scope === 'all') {
+          setActiveGasUrl(savedGasUrl);
+          setDraftGasUrl(savedGasUrl);
+          setSpreadsheetName(res.data.settings.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
+          setSpreadsheetUrl(res.data.settings.spreadsheetUrl || '');
+          setAutoSyncGas(Boolean(res.data.settings.autoSyncGas));
+        }
+        if (scope === 'hospital' || scope === 'all') {
+          setHospitalName(res.data.settings.hospitalName || 'Mayapada Hospital Kuningan');
+          setHospitalAddress(res.data.settings.hospitalAddress || '');
+          setAppName(res.data.settings.appName || 'Dashboard Audit Supervisi PPI');
+          setAuditPeriodLabel(res.data.settings.auditPeriodLabel || '');
+          setComplianceTarget(res.data.settings.complianceTarget ?? 85);
+        }
         updateSettingsLocal(res.data.settings);
-        setGasWebAppUrl(res.data.settings.gasWebAppUrl || '');
-        setSpreadsheetName(res.data.settings.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
-        setSpreadsheetUrl(res.data.settings.spreadsheetUrl || '');
-        setAutoSyncGas(Boolean(res.data.settings.autoSyncGas));
       } else {
+        if (scope === 'sheets' || scope === 'all') {
+          setActiveGasUrl(trimmedDraftGasUrl);
+        }
         await refreshState();
       }
       notify('success', 'Pengaturan sistem berhasil disimpan.');
@@ -315,15 +353,45 @@ export const PpiSettingsView: React.FC = () => {
   };
 
   const handleGasSync = async (action: 'test' | 'init' | 'push' | 'pull') => {
+    const activeTargetUrl = activeGasUrl.trim();
+    if (draftGasUrl.trim() !== activeTargetUrl) {
+      notify('info', 'URL Web App yang diubah belum disimpan. Klik tombol "Simpan URL" terlebih dahulu.');
+      return;
+    }
+    if (!activeTargetUrl || !isValidGasExecUrl(activeTargetUrl)) {
+      notify(
+        'error',
+        'URL Web App aktif belum valid. Simpan URL Google Apps Script yang diawali https://script.google.com/macros/s/ dan diakhiri /exec terlebih dahulu.'
+      );
+      return;
+    }
+
     setSyncBusy(true);
-    const res = await apiFetch<{ ok: true; message: string }>('/api/gas/sync', {
+    const res = await apiFetch<{ ok: true; message: string; state?: FullAppState }>('/api/gas/sync', {
       method: 'POST',
-      body: JSON.stringify({ action, webAppUrl: gasWebAppUrl }),
+      body: JSON.stringify({
+        action,
+        webAppUrl: activeTargetUrl,
+        spreadsheetName,
+        spreadsheetUrl,
+        autoSyncGas: isValidGasExecUrl(activeTargetUrl) ? autoSyncGas : false,
+      }),
     });
     setSyncBusy(false);
     if (res.ok) {
+      dirtySheetsRef.current = false;
+      if (res.data?.state) {
+        const syncedUrl = (res.data.state.settings.gasWebAppUrl || activeTargetUrl).trim();
+        setActiveGasUrl(syncedUrl);
+        replaceStateLocal(res.data.state);
+        setDraftGasUrl(syncedUrl);
+        setSpreadsheetName(res.data.state.settings.spreadsheetName || 'MHK_PPI_AUDIT_DATABASE');
+        setSpreadsheetUrl(res.data.state.settings.spreadsheetUrl || '');
+        setAutoSyncGas(Boolean(res.data.state.settings.autoSyncGas));
+      } else {
+        await refreshState();
+      }
       notify('success', res.data?.message || `Sinkronisasi ${action} berhasil.`);
-      await refreshState();
     } else {
       notify('error', res.error || 'Operasi Google Sheets gagal.');
     }
@@ -339,14 +407,18 @@ export const PpiSettingsView: React.FC = () => {
     }
   };
 
+  const hasValidActiveGasUrl = isValidGasExecUrl(activeGasUrl);
+  const hasUnsavedGasDraft = draftGasUrl.trim() !== activeGasUrl.trim();
   const syncStatus = state?.settings.lastGasSyncStatus || 'idle';
   const syncStatusText = syncBusy
     ? 'Syncing...'
+    : !hasValidActiveGasUrl
+    ? 'Belum Terhubung'
     : syncStatus === 'success'
     ? 'Connected'
     : syncStatus === 'error'
     ? 'Failed'
-    : 'Belum Terhubung';
+    : 'Siap Terhubung';
 
   return (
     <div className="space-y-5">
@@ -621,19 +693,51 @@ export const PpiSettingsView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-xs font-semibold text-[#163B55] mb-1">Nama Rumah Sakit</label>
-              <input type="text" value={hospitalName} onChange={(e) => setHospitalName(e.target.value)} className="glass-input w-full px-3 py-2 text-xs" />
+              <input
+                type="text"
+                value={hospitalName}
+                onChange={(e) => {
+                  dirtyHospitalRef.current = true;
+                  setHospitalName(e.target.value);
+                }}
+                className="glass-input w-full px-3 py-2 text-xs"
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#163B55] mb-1">Judul Aplikasi</label>
-              <input type="text" value={appName} onChange={(e) => setAppName(e.target.value)} className="glass-input w-full px-3 py-2 text-xs" />
+              <input
+                type="text"
+                value={appName}
+                onChange={(e) => {
+                  dirtyHospitalRef.current = true;
+                  setAppName(e.target.value);
+                }}
+                className="glass-input w-full px-3 py-2 text-xs"
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-[#163B55] mb-1">Alamat Rumah Sakit</label>
-              <input type="text" value={hospitalAddress} onChange={(e) => setHospitalAddress(e.target.value)} className="glass-input w-full px-3 py-2 text-xs" />
+              <input
+                type="text"
+                value={hospitalAddress}
+                onChange={(e) => {
+                  dirtyHospitalRef.current = true;
+                  setHospitalAddress(e.target.value);
+                }}
+                className="glass-input w-full px-3 py-2 text-xs"
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#163B55] mb-1">Label Periode Audit</label>
-              <input type="text" value={auditPeriodLabel} onChange={(e) => setAuditPeriodLabel(e.target.value)} className="glass-input w-full px-3 py-2 text-xs" />
+              <input
+                type="text"
+                value={auditPeriodLabel}
+                onChange={(e) => {
+                  dirtyHospitalRef.current = true;
+                  setAuditPeriodLabel(e.target.value);
+                }}
+                className="glass-input w-full px-3 py-2 text-xs"
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#163B55] mb-1">Target Kepatuhan PPI (%)</label>
@@ -642,7 +746,10 @@ export const PpiSettingsView: React.FC = () => {
                 min={50}
                 max={100}
                 value={complianceTarget}
-                onChange={(e) => setComplianceTarget(Number(e.target.value))}
+                onChange={(e) => {
+                  dirtyHospitalRef.current = true;
+                  setComplianceTarget(Number(e.target.value));
+                }}
                 className="glass-input w-full px-3 py-2 text-xs font-mono"
               />
             </div>
@@ -691,11 +798,19 @@ export const PpiSettingsView: React.FC = () => {
                   inputMode="url"
                   autoComplete="off"
                   spellCheck={false}
-                  value={gasWebAppUrl}
-                  onChange={(e) => setGasWebAppUrl(e.target.value)}
+                  value={draftGasUrl}
+                  onChange={(e) => {
+                    dirtySheetsRef.current = true;
+                    setDraftGasUrl(e.target.value);
+                  }}
                   placeholder="https://script.google.com/macros/s/.../exec"
                   className="glass-input w-full px-3 py-2 text-xs font-mono"
                 />
+                {hasUnsavedGasDraft && (
+                  <p className="mt-1 text-[11px] font-medium text-[#B45309]">
+                    Perubahan URL belum disimpan — klik tombol &ldquo;Simpan URL&rdquo; untuk mengaktifkan koneksi.
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -703,7 +818,10 @@ export const PpiSettingsView: React.FC = () => {
                   <input
                     type="text"
                     value={spreadsheetName}
-                    onChange={(e) => setSpreadsheetName(e.target.value)}
+                    onChange={(e) => {
+                      dirtySheetsRef.current = true;
+                      setSpreadsheetName(e.target.value);
+                    }}
                     className="glass-input w-full px-3 py-2 text-xs"
                   />
                 </div>
@@ -715,22 +833,35 @@ export const PpiSettingsView: React.FC = () => {
                     autoComplete="off"
                     spellCheck={false}
                     value={spreadsheetUrl}
-                    onChange={(e) => setSpreadsheetUrl(e.target.value)}
+                    onChange={(e) => {
+                      dirtySheetsRef.current = true;
+                      setSpreadsheetUrl(e.target.value);
+                    }}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
                     className="glass-input w-full px-3 py-2 text-xs font-mono"
                   />
                 </div>
               </div>
 
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#163B55] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={autoSyncGas}
-                  onChange={(e) => setAutoSyncGas(e.target.checked)}
-                  className="w-4 h-4 accent-[#159D98]"
-                />
-                <span>Sinkronisasi otomatis ke Google Sheets setiap perubahan data</span>
-              </label>
+              <div className="space-y-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#163B55] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoSyncGas}
+                    onChange={(e) => {
+                      dirtySheetsRef.current = true;
+                      setAutoSyncGas(e.target.checked);
+                    }}
+                    className="w-4 h-4 accent-[#159D98]"
+                  />
+                  <span>Sinkronisasi otomatis ke Google Sheets setiap perubahan data</span>
+                </label>
+                {autoSyncGas && !hasValidActiveGasUrl && (
+                  <p className="text-[11px] text-[#78909C]">
+                    Sinkronisasi otomatis baru berjalan setelah URL Web App valid (<span className="font-mono">https://script.google.com/macros/s/.../exec</span>) disimpan.
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2 pt-2">

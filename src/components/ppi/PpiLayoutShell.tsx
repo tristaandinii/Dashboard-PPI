@@ -26,7 +26,7 @@ import {
   UserCircle2,
   X,
 } from 'lucide-react';
-import { usePpiStore } from '../../context/PpiStore';
+import { isValidGasExecUrl, usePpiStore } from '../../context/PpiStore';
 import {
   canInputAudit,
   getRoleLabel,
@@ -79,6 +79,7 @@ export const PpiLayoutShell: React.FC<{ children: React.ReactNode }> = ({ childr
     periodFilter,
     activePage,
     syncingGas,
+    activeGasUrl,
     smartSearchOpen,
     toasts,
     setSelectedYear,
@@ -171,15 +172,23 @@ export const PpiLayoutShell: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [smartQuery, state]);
 
   const syncStatus = state?.settings.lastGasSyncStatus || 'idle';
-  const syncLabel = syncingGas
-    ? 'Syncing...'
-    : state?.settings.gasWebAppUrl
-    ? syncStatus === 'success'
-      ? 'SYNC OK'
-      : syncStatus === 'error'
-      ? 'Sync Gagal'
-      : 'SYNC'
-    : 'SYNC';
+  const hasActiveGasUrl = isValidGasExecUrl(activeGasUrl);
+  const navSyncState: 'idle' | 'syncing' | 'connected' | 'error' = syncingGas
+    ? 'syncing'
+    : syncStatus === 'error'
+    ? 'error'
+    : hasActiveGasUrl && syncStatus === 'success'
+    ? 'connected'
+    : 'idle';
+
+  const navSyncTitle =
+    navSyncState === 'syncing'
+      ? 'SYNC — Sedang menyinkronkan ke Google Sheets...'
+      : navSyncState === 'connected'
+      ? 'SYNC — Terhubung & sinkron dengan Google Sheets'
+      : navSyncState === 'error'
+      ? 'SYNC — Sinkronisasi gagal (klik untuk coba lagi)'
+      : 'SYNC — Belum terhubung ke Google Sheets';
 
   const renderSidebarInner = (isMobile = false) => (
     <div className="flex flex-col h-full">
@@ -387,26 +396,41 @@ export const PpiLayoutShell: React.FC<{ children: React.ReactNode }> = ({ childr
               <span className="hidden xl:inline">Pencarian Cerdas</span>
             </button>
 
-            {/* SYNC Button */}
+            {/* SYNC Button (always permanently rendered with fixed width & anti-flicker status dot) */}
             <button
               type="button"
               onClick={() => void triggerQuickSync()}
               disabled={syncingGas}
-              className="glass-btn h-9 px-3 text-xs font-semibold"
-              title="Sinkronisasi Google Sheets"
+              className="glass-btn h-9 w-9 md:w-[92px] px-2 md:px-3 justify-center shrink-0 text-xs font-semibold"
+              title={navSyncTitle}
+              aria-label={navSyncTitle}
             >
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                {(navSyncState === 'connected' || navSyncState === 'syncing') && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#16A36A] opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex rounded-full h-2 w-2 ${
+                    navSyncState === 'connected' || navSyncState === 'syncing'
+                      ? 'bg-[#16A36A]'
+                      : navSyncState === 'error'
+                      ? 'bg-[#F04452]'
+                      : 'bg-slate-400'
+                  }`}
+                />
+              </span>
               <RefreshCw
-                className={`w-3.5 h-3.5 ${
-                  syncingGas
-                    ? 'animate-spin text-[#1687B8]'
-                    : syncStatus === 'success'
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  navSyncState === 'syncing'
+                    ? 'animate-spin text-[#16A36A]'
+                    : navSyncState === 'connected'
                     ? 'text-[#16A36A]'
-                    : syncStatus === 'error'
+                    : navSyncState === 'error'
                     ? 'text-[#F04452]'
-                    : 'text-[#159D98]'
+                    : 'text-slate-500'
                 }`}
               />
-              <span className="hidden md:inline">{syncLabel}</span>
+              <span className="hidden md:inline tracking-wide">SYNC</span>
             </button>
 
             {/* Admin & Sheets shortcut */}
